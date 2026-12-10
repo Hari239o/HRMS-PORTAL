@@ -8,8 +8,56 @@ import { Clock, CheckCircle, Fingerprint, Filter, Users, MapPin, AlertCircle, X,
 import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, format, isSameMonth, isToday, addMonths, subMonths } from 'date-fns';
 import { hasAdminAccess, isSuperAdmin } from '@/utils/rbac';
 
-const OFFICE_LOCATION = { latitude: 17.4392424, longitude: 78.3948356 };
+const OFFICE_LOCATION = {
+  latitude: parseFloat(process.env.NEXT_PUBLIC_OFFICE_LAT) || 17.4214982,
+  longitude: parseFloat(process.env.NEXT_PUBLIC_OFFICE_LONG) || 78.3813982,
+};
 const ATTENDANCE_WINDOW = { from: '11:00', to: '20:00' };
+
+function getCurrentCoordinates() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject({ code: 0, message: 'Geolocation is not supported by this browser.' });
+      return;
+    }
+
+    const extractCoords = (position) => ({
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    });
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve(extractCoords(position)),
+      (err) => {
+        // Retry with network/Wi-Fi accuracy if indoor GPS times out or is unavailable
+        if (err && (err.code === 2 || err.code === 3)) {
+          navigator.geolocation.getCurrentPosition(
+            (fallbackPos) => resolve(extractCoords(fallbackPos)),
+            (fallbackErr) => reject(fallbackErr),
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 15000 }
+          );
+          return;
+        }
+        reject(err);
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
+    );
+  });
+}
+
+function getLocationErrorMessage(err) {
+  if (!err) return 'Failed to get location. Please enable GPS permissions.';
+  if (err.code === 1) {
+    return 'Location permission denied. Please allow Location access in your browser/app settings.';
+  }
+  if (err.code === 2) {
+    return 'GPS signal unavailable. Please turn on device Location/GPS and try again.';
+  }
+  if (err.code === 3) {
+    return 'Location request timed out. Please ensure GPS is turned on and try again.';
+  }
+  return err.message || 'Failed to get location. Please enable GPS permissions.';
+}
 
 function getDistance(lat1, lon1, lat2, lon2) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return null;
@@ -111,19 +159,14 @@ export default function Attendance() {
 
   useEffect(() => {
     fetchData();
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => setCurrentLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
-        () => {
-          setCurrentLocation(null);
-          toast.error('Enable GPS permissions to use attendance.');
-        },
-        { enableHighAccuracy: true, timeout: 5000 }
-      );
-    } else {
-      setCurrentLocation(null);
-      toast.error('Geolocation is not supported by this browser.');
-    }
+    getCurrentCoordinates()
+      .then((coords) => setCurrentLocation(coords))
+      .catch((err) => {
+        setCurrentLocation(null);
+        if (err?.code === 1) {
+          toast.error(getLocationErrorMessage(err));
+        }
+      });
   }, []);
 
   const fetchData = async () => {
@@ -183,65 +226,46 @@ export default function Attendance() {
       toast.error(err.response?.data?.error || `Failed to ${action} issue`);
     }};
 
-  const handleCheckIn = () => {
+  const submitAttendanceAction = async (type) => {
     if (!navigator.geolocation) {
       toast.error('Geolocation is not supported by this browser.');
       return;
     }
     setScanning(true);
 
-    const sendCheckIn = async ({ latitude, longitude }) => {
-      setScanning(false);
-      try {
+    try {
+      const { latitude, longitude } = await getCurrentCoordinates();
+      setCurrentLocation({ latitude, longitude });
+
+      if (type === 'checkin') {
         let deviceId = localStorage.getItem('geonixa_device_id');
         if (!deviceId) {
           deviceId = 'device_' + Math.random().toString(36).substr(2, 9) + '_' + Date.now();
           localStorage.setItem('geonixa_device_id', deviceId);
         }
-
-        const payload = { latitude, longitude, deviceId };
-        await api.post(`/api/attendance/checkin`, payload);
+        await api.post(`/api/attendance/checkin`, { latitude, longitude, deviceId });
         toast.success('Identity Verified. Checked In Successfully!');
-        fetchData();
-      } catch (err) {
-        toast.error(err.response?.data?.error || 'Verification Failed');
+      } else {
+        await api.post(`/api/attendance/checkout`, { latitude, longitude });
+        toast.success('Checked out successfully!');
       }
-    };
-
-    navigator.geolocation.getCurrentPosition(
-      async (position) => await sendCheckIn({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
-      () => {
-        setScanning(false);
-        toast.error('Failed to get location. Please enable GPS permissions.');
-      },
-      { enableHighAccuracy: true, timeout: 5000 }
-    );
+      fetchData();
+    } catch (err) {
+      if (err?.response) {
+        toast.error(err.response?.data?.error || (type === 'checkin' ? 'Verification Failed' : 'Check-out failed'));
+      } else {
+        toast.error(getLocationErrorMessage(err));
+      }
+    } finally {
+      setScanning(false);
+    }
   };
 
-  const handleCheckOut = async () => {
+  const handleCheckIn = () => submitAttendanceAction('checkin');
+
+  const handleCheckOut = () => {
     if (!todayRecord || todayRecord.checkOut) return;
-    setScanning(true);
-
-    const sendCheckOut = async ({ latitude, longitude }) => {
-      setScanning(false);
-      try {
-        const payload = { latitude, longitude };
-        await api.post(`/api/attendance/checkout`, payload);
-        toast.success('Checked out successfully!');
-        fetchData();
-      } catch (err) {
-        toast.error(err.response?.data?.error || 'Check-out failed');
-      }
-    };
-
-    navigator.geolocation.getCurrentPosition(
-      async (position) => await sendCheckOut({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
-      () => {
-        setScanning(false);
-        toast.error('Failed to get location for checkout. Please enable GPS permissions.');
-      },
-      { enableHighAccuracy: true, timeout: 5000 }
-    );
+    return submitAttendanceAction('checkout');
   };
 
   const submitMissedCheckoutRequest = async () => {

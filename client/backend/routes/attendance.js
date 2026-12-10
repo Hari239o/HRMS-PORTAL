@@ -7,8 +7,10 @@ const { DateTime } = require('luxon');
 
 const router = express.Router();
 
-const OFFICE_LAT = parseFloat(process.env.OFFICE_LAT) || 17.4392424;
-const OFFICE_LONG = parseFloat(process.env.OFFICE_LONG) || 78.3948356;
+const envLat = parseFloat(process.env.OFFICE_LAT);
+const OFFICE_LAT = envLat && envLat !== 17.4392424 ? envLat : 17.4214982;
+const envLong = parseFloat(process.env.OFFICE_LONG);
+const OFFICE_LONG = envLong && envLong !== 78.3948356 ? envLong : 78.3813982;
 const OFFICE_RADIUS = parseFloat(process.env.OFFICE_RADIUS) || 15;
 
 const hasMultiDeviceAccess = (role) => {
