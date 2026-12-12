@@ -1,30 +1,88 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import api from '@/utils/api';
 import { useAuth } from '@/context/AuthContext';
 import toast from 'react-hot-toast';
-import { CalendarDays, Trash2, Plus, Calendar, Bell, Palmtree, Clock, Info, UploadCloud, Heart, Image as ImageIcon, Sparkles } from 'lucide-react';
-import { hasAdminAccess, isSuperAdmin } from '@/utils/rbac';
+import {
+  ArrowLeft,
+  CalendarDays,
+  Trash2,
+  Plus,
+  Calendar,
+  Palmtree,
+  Clock,
+  Users,
+  CheckCircle2,
+  X,
+  UploadCloud,
+  Image as ImageIcon,
+} from 'lucide-react';
+import { hasAdminAccess } from '@/utils/rbac';
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const formatDateStr = (year, month, day) =>
+  `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
 export default function Holidays() {
   const { user } = useAuth();
-  const isAdmin = hasAdminAccess(user);
+  const canManage = hasAdminAccess(user); // Admin + HR
+
+  const now = new Date();
+  const [monthNum, setMonthNum] = useState(now.getMonth() + 1);
+  const [yearNum, setYearNum] = useState(now.getFullYear());
+  const [selectedDate, setSelectedDate] = useState(now.toISOString().split('T')[0]);
+  const [listFilter, setListFilter] = useState('month'); // 'month' | 'weekoff' | 'all'
+
   const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [formData, setFormData] = useState({ name: '', date: '', type: 'Custom', image: '' });
+  const [formData, setFormData] = useState({
+    name: '',
+    date: '',
+    type: 'Week Off',
+    image: '',
+  });
   const [showModal, setShowModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [quickMarking, setQuickMarking] = useState(false);
   const fileInputRef = useRef(null);
+  const selectedPillRef = useRef(null);
 
   useEffect(() => {
     fetchHolidays();
   }, []);
 
+  useEffect(() => {
+    if (selectedPillRef.current) {
+      selectedPillRef.current.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [selectedDate, monthNum, yearNum, loading]);
+
   const fetchHolidays = async () => {
     try {
       setLoading(true);
-      const res = await api.get(`${process.env.NEXT_PUBLIC_API_URL || ``}/api/holidays`);
+      const res = await api.get('/api/holidays');
       setHolidays(res.data || []);
     } catch (err) {
       toast.error('Failed to load holidays');
@@ -33,421 +91,614 @@ export default function Holidays() {
     }
   };
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) { // Limit to 2MB
-        toast.error("Image must be smaller than 2MB");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({ ...prev, image: reader.result }));
+  const monthDays = useMemo(() => {
+    const total = new Date(yearNum, monthNum, 0).getDate();
+    return Array.from({ length: total }, (_, idx) => {
+      const day = idx + 1;
+      const dateStr = formatDateStr(yearNum, monthNum, day);
+      const dObj = new Date(yearNum, monthNum - 1, day);
+      return {
+        day,
+        dateStr,
+        weekday: SHORT_WEEKDAYS[dObj.getDay()],
+        isSunday: dObj.getDay() === 0,
       };
-      reader.readAsDataURL(file);
+    });
+  }, [yearNum, monthNum]);
+
+  const holidayByDate = useMemo(() => {
+    const map = {};
+    holidays.forEach((h) => {
+      map[h.date] = h;
+    });
+    return map;
+  }, [holidays]);
+
+  const selectedHoliday = holidayByDate[selectedDate] || null;
+
+  const filteredHolidays = useMemo(() => {
+    const monthPrefix = `${yearNum}-${String(monthNum).padStart(2, '0')}`;
+    const sorted = [...holidays].sort((a, b) => a.date.localeCompare(b.date));
+    if (listFilter === 'month') {
+      return sorted.filter((h) => h.date.startsWith(monthPrefix));
     }
+    if (listFilter === 'weekoff') {
+      return sorted.filter((h) => h.type === 'Week Off');
+    }
+    return sorted;
+  }, [holidays, listFilter, yearNum, monthNum]);
+
+  const handleMonthChange = (newMonth) => {
+    const m = Number(newMonth);
+    setMonthNum(m);
+    const prefix = `${yearNum}-${String(m).padStart(2, '0')}`;
+    const todayStr = new Date().toISOString().split('T')[0];
+    setSelectedDate(todayStr.startsWith(prefix) ? todayStr : formatDateStr(yearNum, m, 1));
+  };
+
+  const handleQuickMakeWeekOff = async () => {
+    if (!canManage) return;
+    setQuickMarking(true);
+    try {
+      const dObj = new Date(`${selectedDate}T00:00:00`);
+      const weekdayName = dObj.toLocaleDateString('en-US', { weekday: 'long' });
+      await api.post('/api/holidays', {
+        name: `${weekdayName} Week Off`,
+        date: selectedDate,
+        type: 'Week Off',
+      });
+      toast.success('Week Off declared for all employees!');
+      await fetchHolidays();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to mark Week Off');
+    } finally {
+      setQuickMarking(false);
+    }
+  };
+
+  const openScheduleModal = (presetType = 'Week Off') => {
+    setFormData({
+      name: presetType === 'Week Off' ? 'Declared Week Off' : '',
+      date: selectedDate,
+      type: presetType,
+      image: '',
+    });
+    setShowModal(true);
+  };
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Image must be smaller than 2MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setFormData((prev) => ({ ...prev, image: reader.result }));
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.date) {
-      toast.error('Please fill in all required fields');
+    if (!formData.date) {
+      toast.error('Please pick a date');
       return;
     }
+    const cleanName =
+      formData.name.trim() ||
+      (formData.type === 'Week Off' ? 'Declared Week Off' : 'Company Holiday');
+
     setIsSubmitting(true);
     try {
-      await api.post(`${process.env.NEXT_PUBLIC_API_URL || ``}/api/holidays`, formData);
-      toast.success('Holiday scheduled successfully!');
-      setFormData({ name: '', date: '', type: 'Custom', image: '' });
+      await api.post('/api/holidays', {
+        name: cleanName,
+        date: formData.date,
+        type: formData.type,
+      });
+      toast.success(
+        formData.type === 'Week Off'
+          ? 'Week Off declared & visible to all employees!'
+          : 'Holiday scheduled & visible to all employees!'
+      );
       setShowModal(false);
-      fetchHolidays();
+      setSelectedDate(formData.date);
+      const chosenMonth = Number(formData.date.slice(5, 7));
+      const chosenYear = Number(formData.date.slice(0, 4));
+      if (chosenMonth && chosenYear) {
+        setMonthNum(chosenMonth);
+        setYearNum(chosenYear);
+      }
+      await fetchHolidays();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to save holiday');
+      toast.error(err.response?.data?.error || 'Failed to save');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this holiday?')) return;
+    if (!window.confirm('Remove this declared day from the company calendar?')) return;
     try {
       await api.delete(`/api/holidays/${id}`);
-      toast.success('Holiday deleted successfully');
-      fetchHolidays();
+      toast.success('Removed from calendar');
+      await fetchHolidays();
     } catch (err) {
       toast.error('Delete action failed');
     }
   };
 
-  const handleSendWishes = () => {
-    toast.success('🎉 Wishes broadcasted to the team!', { icon: '🎉' });
+  const getTypeBadge = (type) => {
+    if (type === 'Week Off') {
+      return {
+        label: 'Week Off',
+        tabBg: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        cardBg: 'bg-emerald-50/70 border-emerald-200',
+        diamondBg: 'bg-slate-900 text-emerald-400',
+        percent: 'All Staff Off',
+      };
+    }
+    if (type === 'National') {
+      return {
+        label: 'National',
+        tabBg: 'bg-orange-100 text-[#ff5a1f] border-orange-200',
+        cardBg: 'bg-orange-50/70 border-orange-200',
+        diamondBg: 'bg-slate-900 text-[#ff5a1f]',
+        percent: 'Public Holiday',
+      };
+    }
+    return {
+      label: type || 'Holiday',
+      tabBg: 'bg-slate-200 text-slate-800 border-slate-300',
+      cardBg: 'bg-slate-100/80 border-slate-200',
+      diamondBg: 'bg-slate-900 text-white',
+      percent: 'Company Off',
+    };
   };
 
-  // Logic to separate Upcoming and Past holidays
-  const { upcomingHolidays, pastHolidays, nextHoliday } = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const sorted = [...holidays].sort((a, b) => new Date(a.date) - new Date(b.date));
-    
-    const upcoming = sorted.filter(h => new Date(h.date) >= today);
-    const past = sorted.filter(h => new Date(h.date) < today);
-    const next = upcoming.length > 0 ? upcoming[0] : null;
-
-    return { upcomingHolidays: upcoming, pastHolidays: past, nextHoliday: next };
-  }, [holidays]);
-
-  // Helper to calculate days until a date
-  const getDaysUntil = (dateString) => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const targetDate = new Date(dateString);
-    targetDate.setHours(0, 0, 0, 0);
-    const diffTime = targetDate - today;
-    return Math.round(diffTime / (1000 * 60 * 60 * 24));
-  };
+  const formattedSelectedDate = useMemo(() => {
+    const d = new Date(`${selectedDate}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return selectedDate;
+    return d.toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }, [selectedDate]);
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-12 max-w-7xl mx-auto">
-      
-      {/* Enterprise Header Section */}
-      <div className="relative overflow-hidden rounded-2xl bg-[#0f172a] p-5 sm:p-8 shadow-2xl border border-slate-800">
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 to-transparent pointer-events-none"></div>
-        <div className="absolute right-0 top-0 w-64 h-64 bg-fuchsia-500/10 blur-3xl rounded-full pointer-events-none -mr-20 -mt-20"></div>
-        
-        <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-          <div>
-            <h2 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-              <CalendarDays className="text-blue-400" size={32} />
-              Company Holidays
-            </h2>
-            <p className="text-slate-400 mt-2 text-sm font-medium max-w-xl">
-              {isAdmin 
-                ? 'Manage the official company holiday calendar. Add non-operational days which automatically notify employees.' 
-                : 'View the official company holiday calendar. Plan your leaves around these non-operational days.'}
-            </p>
+    <div className="max-w-3xl mx-auto pb-24 space-y-4">
+      {/* Dark Curved Header + Arched Date Pill Strip (Reference Pattern in Geonixa Theme) */}
+      <div className="bg-slate-900 text-white rounded-3xl overflow-hidden shadow-xl border border-slate-800">
+        {/* Top Header Bar */}
+        <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2">
+          <Link
+            href="/dashboard"
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition shrink-0"
+            aria-label="Back to dashboard"
+          >
+            <ArrowLeft size={18} />
+          </Link>
+
+          <div className="text-center min-w-0">
+            <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
+              Holidays & Week Offs
+            </h1>
           </div>
-          {isAdmin && (
+
+          {canManage ? (
             <button
-              onClick={() => setShowModal(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-500 px-6 py-3 text-sm font-bold text-white hover:bg-blue-600 transition shadow-lg shadow-blue-500/20 whitespace-nowrap"
+              type="button"
+              onClick={() => openScheduleModal('Week Off')}
+              className="px-3 py-1.5 rounded-xl bg-[#ff5a1f] hover:bg-[#e54d15] text-white text-xs font-bold inline-flex items-center gap-1 transition shrink-0"
             >
-              <Plus size={18} /> Schedule Holiday
+              <Plus size={14} /> Add
             </button>
+          ) : (
+            <span className="px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-slate-200 shrink-0">
+              All Staff
+            </span>
           )}
+        </div>
+
+        {/* Month Selector */}
+        <div className="px-4 pb-3 flex items-center justify-center">
+          <select
+            value={monthNum}
+            onChange={(e) => handleMonthChange(e.target.value)}
+            className="bg-transparent text-white text-lg sm:text-xl font-black text-center focus:outline-none cursor-pointer px-3 py-1 rounded-xl hover:bg-white/10"
+          >
+            {MONTH_NAMES.map((m, idx) => (
+              <option key={m} value={idx + 1} className="bg-slate-900 text-white">
+                {m} {yearNum}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Arched Horizontal Pill Date Strip */}
+        <div className="px-3 pb-6 pt-1 overflow-x-auto flex items-center gap-2">
+          {monthDays.map(({ day, dateStr, weekday, isSunday }) => {
+            const active = dateStr === selectedDate;
+            const declared = holidayByDate[dateStr];
+            const isWeekOff = declared?.type === 'Week Off';
+
+            return (
+              <button
+                key={dateStr}
+                ref={active ? selectedPillRef : null}
+                type="button"
+                onClick={() => setSelectedDate(dateStr)}
+                className={`relative flex flex-col items-center justify-center shrink-0 transition-all ${
+                  active
+                    ? 'min-w-[54px] h-[74px] rounded-[26px] bg-[#ff5a1f] text-white shadow-lg scale-105'
+                    : declared
+                      ? 'min-w-[46px] h-[64px] rounded-[22px] bg-slate-800 border border-[#ff5a1f]/50 text-white hover:bg-slate-700'
+                      : 'min-w-[46px] h-[64px] rounded-[22px] bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <span className={`text-sm font-bold leading-none ${active ? 'text-white' : ''}`}>
+                  {day}
+                </span>
+                <span
+                  className={`text-[11px] mt-1 font-medium ${
+                    active
+                      ? 'text-orange-100'
+                      : isSunday
+                        ? 'text-[#ff5a1f]'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  {weekday}
+                </span>
+                {declared && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full mt-1 ${
+                      active
+                        ? 'bg-white'
+                        : isWeekOff
+                          ? 'bg-emerald-400'
+                          : 'bg-[#ff5a1f]'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Subtle Curved Bottom Deck Divider Matching Screenshot */}
+        <div className="bg-white rounded-t-[28px] px-4 py-4 text-slate-900 border-t border-slate-100">
+          {/* Selected Day Action & Status Card */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                {formattedSelectedDate}
+              </p>
+              {selectedHoliday ? (
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <span className="text-sm font-black text-slate-900">
+                    {selectedHoliday.name}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                    <CheckCircle2 size={12} /> {selectedHoliday.type} • Visible to All Staff
+                  </span>
+                </div>
+              ) : (
+                <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                  Regular working day • No holiday or week off declared
+                </p>
+              )}
+            </div>
+
+            {canManage && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!selectedHoliday ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={quickMarking}
+                      onClick={handleQuickMakeWeekOff}
+                      className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
+                    >
+                      {quickMarking ? 'Saving...' : 'Make Week Off'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openScheduleModal('National')}
+                      className="px-3.5 py-2 rounded-xl bg-[#ff5a1f] hover:bg-[#e54d15] text-white text-xs font-bold transition"
+                    >
+                      + Holiday
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(selectedHoliday.id)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition"
+                  >
+                    <Trash2 size={13} /> Remove
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Filter Pills */}
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={() => setListFilter('month')}
+              className={`px-3 py-1 rounded-full text-xs font-bold border transition ${
+                listFilter === 'month'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-600 border-slate-200'
+              }`}
+            >
+              {MONTH_NAMES[monthNum - 1]} ({holidays.filter((h) => h.date.startsWith(`${yearNum}-${String(monthNum).padStart(2, '0')}`)).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setListFilter('weekoff')}
+              className={`px-3 py-1 rounded-full text-xs font-bold border transition ${
+                listFilter === 'weekoff'
+                  ? 'bg-[#ff5a1f] text-white border-[#ff5a1f]'
+                  : 'bg-white text-slate-600 border-slate-200'
+              }`}
+            >
+              Week Offs ({holidays.filter((h) => h.type === 'Week Off').length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setListFilter('all')}
+              className={`px-3 py-1 rounded-full text-xs font-bold border transition ${
+                listFilter === 'all'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-600 border-slate-200'
+              }`}
+            >
+              All ({holidays.length})
+            </button>
+          </div>
         </div>
       </div>
 
+      {/* Reference-Style Timeline Cards Section */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-          <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-          <p className="text-sm font-medium">Loading holiday calendar...</p>
+        <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center">
+          <div className="w-8 h-8 border-4 border-orange-100 border-t-[#ff5a1f] rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-xs font-bold text-slate-500">Loading holidays & week offs...</p>
+        </div>
+      ) : filteredHolidays.length === 0 ? (
+        <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-2">
+          <Palmtree className="w-10 h-10 text-slate-300 mx-auto" />
+          <h3 className="text-sm font-bold text-slate-800">
+            No holidays or week offs in this view
+          </h3>
+          <p className="text-xs text-slate-500">
+            {canManage
+              ? 'Tap any date pill above and press "Make Week Off" or "+ Holiday" to declare an off day for all employees.'
+              : 'Declared company holidays and HR week offs appear here automatically.'}
+          </p>
         </div>
       ) : (
-        <>
-          {/* Next Holiday Notification Banner */}
-          {nextHoliday ? (
-            <div className="rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 via-white to-fuchsia-50 p-6 sm:p-8 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden animate-in slide-in-from-bottom-4 duration-500 group">
-              <div className="absolute right-0 top-0 w-64 h-full bg-blue-200/20 skew-x-12 transform -translate-x-10 pointer-events-none transition-transform group-hover:translate-x-0"></div>
-              
-              <div className="flex items-center gap-6 z-10 w-full md:w-auto">
-                <div className="relative">
-                  {nextHoliday.image ? (
-                    <div className="w-20 h-20 rounded-full border-4 border-white shadow-lg overflow-hidden shrink-0">
-                      <img src={nextHoliday.image} alt={nextHoliday.name} className="w-full h-full object-cover" />
+        <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm">
+          {filteredHolidays.map((hol) => {
+            const dObj = new Date(`${hol.date}T00:00:00`);
+            const dayNum = String(dObj.getDate()).padStart(2, '0');
+            const monthShort = dObj.toLocaleDateString('en-US', { month: 'short' });
+            const weekdayShort = dObj.toLocaleDateString('en-US', { weekday: 'short' });
+            const style = getTypeBadge(hol.type);
+            const isSelected = hol.date === selectedDate;
+
+            return (
+              <div
+                key={hol.id}
+                onClick={() => setSelectedDate(hol.date)}
+                className="flex items-stretch gap-3 sm:gap-4 cursor-pointer group"
+              >
+                {/* Left Dotted Timeline Rail (Exact Reference Pattern) */}
+                <div className="w-14 sm:w-16 shrink-0 flex flex-col items-center justify-between py-2 text-center">
+                  <span className="text-xs font-bold text-slate-800 whitespace-nowrap">
+                    {dayNum} {monthShort}
+                  </span>
+                  <div className="w-px flex-1 my-1.5 border-l-2 border-dashed border-slate-300" />
+                  <span className="text-[11px] font-semibold text-slate-400 whitespace-nowrap">
+                    {weekdayShort}
+                  </span>
+                </div>
+
+                {/* Right Notched Status Card */}
+                <div className="flex-1 min-w-0">
+                  {/* Top Notch Row: Status Tab + All-Employees Badge */}
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span
+                      className={`inline-block text-[11px] font-bold px-3 py-1 rounded-t-xl border border-b-0 ${style.tabBg}`}
+                    >
+                      {style.label}
+                    </span>
+
+                    <div className="flex items-center gap-2 pr-1">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                        <Users size={12} className="text-[#ff5a1f]" />
+                        All Employees
+                      </span>
+                      <span className="hidden sm:inline-block w-14 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                        <span className="block w-full h-full bg-[#ff5a1f]" />
+                      </span>
                     </div>
-                  ) : (
-                    <div className="w-20 h-20 rounded-full bg-gradient-to-br from-blue-400 to-fuchsia-500 flex items-center justify-center text-white shrink-0 shadow-lg border-4 border-white">
-                      <Sparkles size={32} className="animate-pulse" />
+                  </div>
+
+                  {/* Card Body */}
+                  <div
+                    className={`rounded-2xl rounded-tl-none border p-3.5 sm:p-4 flex items-center justify-between gap-3 transition ${
+                      style.cardBg
+                    } ${isSelected ? 'ring-2 ring-[#ff5a1f] ring-offset-1' : 'hover:border-slate-300'}`}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      {/* Signature Rotated Diamond Icon */}
+                      <div
+                        className={`w-10 h-10 rounded-xl rotate-45 flex items-center justify-center shrink-0 shadow-sm ${style.diamondBg}`}
+                      >
+                        <div className="-rotate-45">
+                          {hol.type === 'Week Off' ? (
+                            <Clock size={18} />
+                          ) : (
+                            <CalendarDays size={18} />
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="min-w-0">
+                        <h3 className="text-sm sm:text-base font-black text-slate-900 truncate">
+                          {hol.name}
+                        </h3>
+                        <p className="text-xs font-medium text-slate-600 truncate mt-0.5">
+                          {style.percent} • {hol.date}
+                        </p>
+                      </div>
                     </div>
-                  )}
-                  <div className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-sm text-amber-500">
-                    <Bell size={16} className="animate-bounce" />
+
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDelete(hol.id);
+                        }}
+                        className="p-2 rounded-xl bg-white/80 hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 transition shrink-0"
+                        title="Delete"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
                   </div>
                 </div>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-blue-600 mb-1 flex items-center gap-1">
-                    Upcoming Celebration
-                  </p>
-                  <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">{nextHoliday.name}</h3>
-                  <div className="flex items-center gap-2 mt-1.5 text-sm font-semibold text-slate-500">
-                    <Calendar size={14} className="text-blue-400" />
-                    {new Date(nextHoliday.date).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
-                  </div>
-                </div>
               </div>
-
-              <div className="z-10 flex items-center gap-4 w-full md:w-auto justify-between md:justify-end">
-                <button 
-                  onClick={handleSendWishes}
-                  className="bg-white/80 hover:bg-blue-600 hover:text-white text-blue-600 backdrop-blur-md border border-blue-100 px-4 py-3 rounded-xl font-bold text-sm transition-all shadow-sm flex items-center gap-2"
-                >
-                  <Heart size={16} /> Broadcast Wishes
-                </button>
-                <div className="bg-white/80 backdrop-blur-md rounded-xl px-6 py-3 border border-blue-100 shadow-sm text-center min-w-[140px]">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Happening in</p>
-                  <p className="text-3xl font-black text-blue-700">
-                    {getDaysUntil(nextHoliday.date)} <span className="text-xs font-bold text-blue-600/60 uppercase">Days</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 shadow-sm flex items-center gap-4 text-slate-500">
-              <Info size={24} className="text-slate-400" />
-              <div>
-                <p className="font-semibold text-slate-700">No Upcoming Holidays</p>
-                <p className="text-sm">There are no future holidays currently scheduled in the calendar.</p>
-              </div>
-            </div>
-          )}
-
-          {/* Holiday Lists Grid */}
-          <div className="grid gap-8 lg:grid-cols-2 animate-in slide-in-from-bottom-4 duration-500 delay-75">
-            
-            {/* Upcoming Holidays Table */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold uppercase tracking-widest text-slate-500 flex items-center gap-2 px-1">
-                <Palmtree size={16} /> Scheduled Holidays
-              </h3>
-              
-              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="bg-slate-50 border-b border-slate-100 text-slate-400 text-[10px] font-bold uppercase tracking-widest">
-                    <tr>
-                      <th className="px-5 py-4">Holiday Details</th>
-                      <th className="px-5 py-4">Date</th>
-                      {isAdmin && <th className="px-5 py-4 text-right">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50">
-                    {upcomingHolidays.length > 0 ? upcomingHolidays.map((hol) => (
-                      <tr key={hol.id} className="hover:bg-slate-50/80 transition-colors group">
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            {hol.image ? (
-                              <div className="w-10 h-10 rounded-full border border-slate-200 overflow-hidden shrink-0">
-                                <img src={hol.image} alt={hol.name} className="w-full h-full object-cover" />
-                              </div>
-                            ) : (
-                              <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-500 border border-blue-100 flex items-center justify-center shrink-0">
-                                <Palmtree size={16} />
-                              </div>
-                            )}
-                            <div>
-                              <div className="font-bold text-slate-800 flex items-center gap-2">
-                                {hol.name}
-                                <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wide ${hol.type === 'National' ? 'bg-blue-50 text-blue-600 border border-blue-100' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
-                                  {hol.type}
-                                </span>
-                              </div>
-                              <div className="text-[11px] font-semibold text-blue-500 mt-1 flex items-center gap-1">
-                                <Clock size={10} /> In {getDaysUntil(hol.date)} days
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-4 font-semibold text-slate-600">
-                          {new Date(hol.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </td>
-                        {isAdmin && (
-                          <td className="px-5 py-4 text-right">
-                            <button 
-                              onClick={() => handleDelete(hol.id)} 
-                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
-                              title="Delete Holiday"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    )) : (
-                      <tr>
-                        <td colSpan={isAdmin ? "3" : "2"} className="px-5 py-16 text-center">
-                          <p className="text-sm font-medium text-slate-400">No scheduled holidays.</p>
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-                </div>
-              </div>
-            </div>
-
-            {/* Past Holidays Table */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold uppercase tracking-widest text-slate-400 flex items-center gap-2 px-1">
-                <CalendarDays size={16} /> Past Holidays
-              </h3>
-              
-              <div className="bg-slate-50/50 rounded-2xl shadow-sm border border-slate-200 overflow-hidden opacity-80 hover:opacity-100 transition-opacity">
-                <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="bg-slate-100/50 border-b border-slate-200/60 text-slate-400 text-[10px] font-bold uppercase tracking-widest">
-                    <tr>
-                      <th className="px-5 py-4">Holiday Details</th>
-                      <th className="px-5 py-4">Date</th>
-                      {isAdmin && <th className="px-5 py-4 text-right">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {pastHolidays.length > 0 ? pastHolidays.map((hol) => (
-                      <tr key={hol.id} className="hover:bg-slate-100/50 transition-colors group">
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            {hol.image ? (
-                              <div className="w-8 h-8 rounded-full border border-slate-200 overflow-hidden shrink-0 grayscale opacity-60">
-                                <img src={hol.image} alt={hol.name} className="w-full h-full object-cover" />
-                              </div>
-                            ) : (
-                              <div className="w-8 h-8 rounded-full bg-slate-200 text-slate-400 border border-slate-300 flex items-center justify-center shrink-0">
-                                <CalendarDays size={14} />
-                              </div>
-                            )}
-                            <div>
-                              <div className="font-bold text-slate-600 flex items-center gap-2">
-                                {hol.name}
-                                <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wide bg-slate-200 text-slate-500`}>
-                                  {hol.type}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-4 font-medium text-slate-500">
-                          {new Date(hol.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </td>
-                        {isAdmin && (
-                          <td className="px-5 py-4 text-right">
-                            <button 
-                              onClick={() => handleDelete(hol.id)} 
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    )) : (
-                      <tr>
-                        <td colSpan={isAdmin ? "3" : "2"} className="px-5 py-12 text-center">
-                          <p className="text-sm font-medium text-slate-400">No past holidays recorded.</p>
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-                </div>
-              </div>
-            </div>
-
-          </div>
-        </>
+            );
+          })}
+        </div>
       )}
 
-      {/* Schedule Holiday Modal */}
-      {showModal && isAdmin && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full sm:max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-3xl shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="bg-[#0f172a] px-5 py-4 sm:px-8 sm:py-6 relative overflow-hidden">
-              <div className="absolute right-0 top-0 w-32 h-32 bg-blue-500/20 blur-2xl rounded-full pointer-events-none -mr-10 -mt-10"></div>
-              <h3 className="text-lg sm:text-xl font-bold text-white relative z-10">Schedule New Holiday</h3>
-              <p className="text-xs sm:text-sm font-medium text-slate-400 relative z-10">Add a non-operational day and an optional celebration graphic.</p>
-            </div>
-            
-            <form onSubmit={handleSubmit} className="p-4 sm:p-6 md:p-8 space-y-5">
-              
-              {/* Image Upload Area */}
+      {/* Mobile-Responsive Schedule / Week Off Modal */}
+      {showModal && canManage && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-[24px] sm:rounded-3xl shadow-2xl overflow-hidden border border-slate-200">
+            <div className="bg-slate-900 px-5 py-4 flex items-center justify-between text-white shrink-0">
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2">Holiday Graphic / Poster (Optional)</label>
-                <input 
-                  type="file" 
-                  accept="image/*" 
-                  ref={fileInputRef} 
-                  className="hidden" 
-                  onChange={handleImageUpload} 
+                <h3 className="text-base sm:text-lg font-bold">Declare Holiday / Week Off</h3>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Automatically visible to all employees
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    Category
+                  </label>
+                  <select
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-[#ff5a1f]"
+                    value={formData.type}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData((prev) => ({
+                        ...prev,
+                        type: val,
+                        name:
+                          val === 'Week Off' && !prev.name
+                            ? 'Declared Week Off'
+                            : prev.name,
+                      }));
+                    }}
+                  >
+                    <option value="Week Off">Week Off (All Staff)</option>
+                    <option value="National">National Holiday</option>
+                    <option value="Custom">Company Holiday</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-[#ff5a1f]"
+                    value={formData.date}
+                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-[#ff5a1f]"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="e.g. Sunday Week Off, Diwali, New Year"
                 />
-                <div 
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                  Optional Graphic
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  ref={fileInputRef}
+                  className="hidden"
+                  onChange={handleImageUpload}
+                />
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className={`w-full h-36 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center cursor-pointer transition-all ${
-                    formData.image ? 'border-blue-500 bg-blue-50 overflow-hidden p-1 relative' : 'border-slate-300 bg-slate-50 hover:bg-slate-100 hover:border-slate-400'
-                  }`}
+                  className="w-full py-3 px-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-[#ff5a1f] text-xs font-bold text-slate-600 flex items-center justify-center gap-2 transition"
                 >
                   {formData.image ? (
                     <>
-                      <img src={formData.image} alt="Preview" className="w-full h-full object-cover rounded-xl" />
-                      <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity rounded-xl">
-                        <p className="text-white font-bold text-sm flex items-center gap-2"><UploadCloud size={16} /> Change Graphic</p>
-                      </div>
+                      <UploadCloud size={16} className="text-[#ff5a1f]" /> Graphic Attached (Tap to change)
                     </>
                   ) : (
-                    <div className="text-center">
-                      <div className="w-12 h-12 bg-white rounded-full shadow-sm flex items-center justify-center text-blue-500 mx-auto mb-2 border border-slate-100">
-                        <ImageIcon size={20} />
-                      </div>
-                      <p className="text-sm font-bold text-slate-700">Click to upload image</p>
-                      <p className="text-[11px] font-semibold text-slate-400 mt-1">PNG, JPG, GIF up to 2MB</p>
-                    </div>
+                    <>
+                      <ImageIcon size={16} /> Attach Poster (Optional)
+                    </>
                   )}
-                </div>
+                </button>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2">Holiday Name</label>
-                <input 
-                  type="text" 
-                  required 
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-sm"
-                  value={formData.name}
-                  onChange={(e) => setFormData({...formData, name: e.target.value})}
-                  placeholder="e.g. Diwali, Christmas, Company Retreat"
-                />
-              </div>
-              
-              <div className="grid grid-cols-2 gap-5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2">Date</label>
-                  <input 
-                    type="date" 
-                    required 
-                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-sm"
-                    value={formData.date}
-                    onChange={(e) => setFormData({...formData, date: e.target.value})}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2">Holiday Type</label>
-                  <select 
-                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-sm appearance-none"
-                    value={formData.type}
-                    onChange={(e) => setFormData({...formData, type: e.target.value})}
-                  >
-                    <option value="Custom">Custom Break</option>
-                    <option value="National">National Holiday</option>
-                  </select>
-                </div>
-              </div>
-              
-              <div className="flex gap-4 pt-4 mt-2">
-                <button 
-                  type="button" 
-                  onClick={() => setShowModal(false)} 
-                  className="flex-1 rounded-xl border border-slate-200 bg-white px-5 py-3.5 text-sm font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm"
+              <div className="flex gap-3 pt-2 pb-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 rounded-xl bg-slate-100 hover:bg-slate-200 py-3 text-sm font-bold text-slate-700 transition"
                 >
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   disabled={isSubmitting}
-                  className="flex-[2] rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex-[2] rounded-xl bg-[#ff5a1f] hover:bg-[#e54d15] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50 transition"
                 >
-                  {isSubmitting ? (
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <><CalendarDays size={18} /> Schedule Holiday</>
-                  )}
+                  {isSubmitting ? 'Saving...' : 'Publish to All Staff'}
                 </button>
               </div>
             </form>
