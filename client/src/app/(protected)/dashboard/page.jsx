@@ -117,14 +117,12 @@ function WallOfFameCard({ starPerformers, user, onToggleReaction }) {
           const isFire = theme === 'fire';
           const isMonth = badgeType === 'month';
 
-          const cardBg = isMonth
-            ? 'bg-gradient-to-r from-amber-50 to-orange-50/60 border-amber-200'
-            : 'bg-gradient-to-r from-slate-50 to-blue-50/50 border-slate-200';
+          const cardBg = 'bg-slate-50/70 border-slate-200';
 
           return (
             <div key={star.id} className={`${cardBg} border rounded-2xl p-4 flex flex-col transition-all`}>
               <div className="flex items-center gap-3.5">
-                <div className={`w-12 h-12 rounded-full bg-white flex items-center justify-center shadow-sm ring-2 overflow-hidden shrink-0 font-black text-lg ${isFire ? 'ring-orange-300 text-orange-500' : (isMonth ? 'ring-amber-300 text-amber-500' : 'ring-blue-300 text-blue-500')}`}>
+                <div className={`w-12 h-12 rounded-full bg-white flex items-center justify-center ring-2 overflow-hidden shrink-0 font-black text-lg ${isFire || isMonth ? 'ring-[#ff5a1f]/40 text-[#ff5a1f]' : 'ring-slate-200 text-slate-700'}`}>
                   {star.avatar ? (
                     <img src={star.avatar} alt={star.name} className="w-full h-full object-cover" />
                   ) : (
@@ -137,7 +135,7 @@ function WallOfFameCard({ starPerformers, user, onToggleReaction }) {
                     <span>{isFire ? '🔥' : '✨'}</span>
                   </p>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${isFire ? 'bg-orange-100 text-orange-600 border-orange-200' : (isMonth ? 'bg-amber-100 text-amber-700 border-amber-200' : 'bg-blue-100 text-blue-700 border-blue-200')}`}>
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border bg-white text-slate-700 border-slate-200">
                       {badgeType}ly {theme}
                     </span>
                     {star.department && (
@@ -491,137 +489,172 @@ export default function Dashboard() {
     );
   }
 
-  // HR DASHBOARD (Employee Self-Service + HR Operations)
+  // HR DASHBOARD (Executive Flat Monochrome + Brand Accent UI)
   if (isHR) {
+    const hrOperationsNav = [
+      { title: 'Employees', icon: Users, link: '/employees' },
+      { title: 'Recruitment', icon: Briefcase, link: '/recruitment' },
+      { title: 'Separation', icon: UserX, link: '/resignations' },
+      { title: 'Reports', icon: Building2, link: '/reports' },
+      { title: 'Documents', icon: FileText, link: '/documents' },
+      { title: 'Policies', icon: FileSpreadsheet, link: '/hr-policies' }
+    ];
+
+    const workspaceNav = [
+      { title: 'Attendance', icon: CalendarDays, link: '/attendance' },
+      { title: 'Leave', icon: Calendar, link: '/leaves' },
+      { title: 'Payroll', icon: Receipt, link: '/salary' },
+      { title: 'Performance', icon: TrendingUp, link: '/performance' },
+      { title: 'Task Box', icon: ClipboardList, link: '/taskbox' },
+      { title: 'Team', icon: Users, link: '/my-team' },
+      { title: 'Holidays', icon: CalendarDays, link: '/holidays' },
+      { title: 'Connect', icon: MessageSquare, link: '/chat' }
+    ];
+
+    const workforceMetrics = [
+      { title: 'Present', value: adminStats.presentToday, list: adminStats.presentTodayList, icon: UserCheck },
+      { title: 'Half Day', value: adminStats.halfDaysToday, list: adminStats.halfDaysTodayList, icon: Clock },
+      { title: 'Absent', value: adminStats.absentToday, list: adminStats.absentTodayList, icon: UserX },
+      { title: 'On Leave', value: adminStats.leavesToday, list: adminStats.leavesTodayList, icon: Calendar }
+    ];
+
+    const isPunchedIn = Boolean(empStats.todayRecord?.checkIn);
+    const isShiftActive = isPunchedIn && !empStats.todayRecord?.checkOut;
+
     return (
-      <div className="space-y-5 pb-12 w-full max-w-lg mx-auto md:max-w-none fade-in">
-        {/* Clean Header */}
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-bold text-slate-500">
-            {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            HR <span className="text-[#ff5a1f]">Dashboard</span>
-          </h1>
+      <div className="space-y-4 pb-14 w-full max-w-lg mx-auto md:max-w-none fade-in">
+        {/* Clean Executive Header */}
+        <div className="flex items-end justify-between gap-3 px-0.5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight mt-0.5">
+              HR Dashboard
+            </h1>
+          </div>
+          <Link
+            href="/leaves"
+            className="text-xs font-semibold text-[#ff5a1f] hover:underline shrink-0 pb-1"
+          >
+            Apply Leave →
+          </Link>
         </div>
 
-        {/* Employee Self-Service: Punch In / Out + My Month Summary */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <Link
-            href="/attendance"
-            className="lg:col-span-2 bg-gradient-to-r from-[#ff5a1f] to-orange-500 rounded-2xl p-5 flex items-center justify-between gap-3 shadow-lg shadow-orange-500/20 hover:shadow-xl transition-all active:scale-[0.99] group"
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="bg-white/20 p-2.5 rounded-xl border border-white/30 shrink-0">
-                <Clock size={24} className="text-white" />
+        {/* Unified Personal Shift + Attendance Strip (Flat Surface, Zero Gradient, Zero Pastel Boxes) */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+          <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <Clock size={19} />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-white font-black text-base sm:text-lg">Punch In / Out</span>
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${isShiftActive ? 'bg-[#ff5a1f]' : 'bg-slate-300'}`} />
+                  <span className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                    {isShiftActive ? 'Active Shift' : isPunchedIn ? 'Shift Completed' : 'Today’s Shift'}
+                  </span>
                   {empStats.todayRecord?.status && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/25 text-white">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 shrink-0">
                       {empStats.todayRecord.status}
                     </span>
                   )}
                 </div>
-                <p className="text-orange-50 text-xs font-medium truncate mt-0.5">
-                  {empStats.todayRecord?.checkIn
-                    ? `In: ${new Date(empStats.todayRecord.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${empStats.todayRecord.checkOut ? ` • Out: ${new Date(empStats.todayRecord.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''} • ${formatShiftDuration(empStats.todayRecord.checkIn, empStats.todayRecord.checkOut, nowTick)}`
+                <p className="text-xs text-slate-500 font-medium tabular-nums truncate mt-0.5">
+                  {isPunchedIn
+                    ? `In ${new Date(empStats.todayRecord.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${empStats.todayRecord.checkOut ? ` • Out ${new Date(empStats.todayRecord.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''} • ${formatShiftDuration(empStats.todayRecord.checkIn, empStats.todayRecord.checkOut, nowTick)}`
                     : 'Not punched in yet today'}
                 </p>
               </div>
             </div>
-            <span className="text-white text-xs font-bold bg-black/15 px-3 py-2 rounded-xl border border-white/20 flex items-center gap-1 shrink-0">
-              {empStats.todayRecord?.checkIn && !empStats.todayRecord?.checkOut ? 'Punch Out' : 'Open'} <ArrowUpRight size={13} />
-            </span>
-          </Link>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">My Attendance</span>
-              <Link href="/leaves" className="text-xs font-bold text-[#ff5a1f] hover:underline">Apply Leave</Link>
-            </div>
-            <div className="grid grid-cols-4 gap-2 text-center">
-              <div className="bg-emerald-50 rounded-xl py-2 px-1 border border-emerald-100">
-                <p className="text-base font-black text-emerald-700">{empStats.presentDays}</p>
-                <p className="text-[9px] font-bold uppercase text-emerald-600">Present</p>
+            <Link
+              href="/attendance"
+              className="px-4 py-2.5 rounded-xl bg-[#ff5a1f] hover:bg-[#e54e17] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors active:scale-[0.98]"
+            >
+              {isShiftActive ? 'Punch Out' : 'Punch In'} <ArrowUpRight size={14} />
+            </Link>
+          </div>
+
+          <div className="border-t border-slate-100 bg-slate-50/40 px-4 py-3 sm:px-5">
+            <div className="grid grid-cols-4 divide-x divide-slate-200/80 text-center">
+              <div className="px-1">
+                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.presentDays}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Present</p>
               </div>
-              <div className="bg-amber-50 rounded-xl py-2 px-1 border border-amber-100">
-                <p className="text-base font-black text-amber-700">{empStats.halfDays}</p>
-                <p className="text-[9px] font-bold uppercase text-amber-600">Half</p>
+              <div className="px-1">
+                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.halfDays}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Half</p>
               </div>
-              <div className="bg-rose-50 rounded-xl py-2 px-1 border border-rose-100">
-                <p className="text-base font-black text-rose-700">{empStats.absentDays}</p>
-                <p className="text-[9px] font-bold uppercase text-rose-600">Absent</p>
+              <div className="px-1">
+                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.absentDays}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Absent</p>
               </div>
-              <div className="bg-purple-50 rounded-xl py-2 px-1 border border-purple-100">
-                <p className="text-base font-black text-purple-700">{empStats.approvedLeaves}</p>
-                <p className="text-[9px] font-bold uppercase text-purple-600">Leaves</p>
+              <div className="px-1">
+                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.approvedLeaves}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Leaves</p>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Employee + HR Modules Grid */}
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 gap-3">
-          <AppGridItem title="Attendance" icon={CalendarDays} link="/attendance" color="emerald" />
-          <AppGridItem title="Leave" icon={Calendar} link="/leaves" color="rose" />
-          <AppGridItem title="Payroll" icon={Receipt} link="/salary" color="amber" />
-          <AppGridItem title="Employees" icon={Users} link="/employees" color="teal" />
-          <AppGridItem title="Recruitment" icon={Briefcase} link="/recruitment" color="orange" />
-          <AppGridItem title="Separation" icon={UserX} link="/resignations" color="rose" />
-          <AppGridItem title="HR Documents" icon={FileText} link="/documents" color="cyan" />
-          <AppGridItem title="HR Policies" icon={FileSpreadsheet} link="/hr-policies" color="purple" />
-          <AppGridItem title="Holidays" icon={CalendarDays} link="/holidays" color="fuchsia" />
-          <AppGridItem title="Performance" icon={TrendingUp} link="/performance" color="indigo" />
-          <AppGridItem title="Task Box" icon={ClipboardList} link="/taskbox" color="blue" />
-          <AppGridItem title="Team" icon={Users} link="/my-team" color="amber" />
-          <AppGridItem title="Reports" icon={Building2} link="/reports" color="indigo" />
-          <AppGridItem title="Connect" icon={MessageSquare} link="/chat" color="orange" />
-        </div>
+        {/* Workforce Overview Strip (Single Unified Flat Card) */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+          <div className="px-4 py-3 sm:px-5 border-b border-slate-100 flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Workforce Today</h2>
+            <Link href="/employees" className="text-xs font-semibold text-slate-700 hover:text-[#ff5a1f] tabular-nums">
+              {adminStats.totalEmployees} Total Staff →
+            </Link>
+          </div>
 
-        {/* Workforce Attendance Today (HR Operations) */}
-        <div className="space-y-3">
-          <h2 className="text-sm font-black uppercase tracking-wider text-slate-500">Workforce Today</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            <StatCard title="Total Workforce" value={adminStats.totalEmployees} icon={Users} color="bg-blue-600" />
-            <StatCard title="Present Today" value={adminStats.presentToday} icon={UserCheck} color="bg-emerald-600" onClick={() => setStatModal({ title: 'Present Today', list: adminStats.presentTodayList, icon: UserCheck, color: 'text-emerald-600', bgColor: 'bg-emerald-100' })} />
-            <StatCard title="Half Days" value={adminStats.halfDaysToday} icon={Clock} color="bg-amber-600" onClick={() => setStatModal({ title: 'Half Days', list: adminStats.halfDaysTodayList, icon: Clock, color: 'text-amber-600', bgColor: 'bg-amber-100' })} />
-            <StatCard title="Absent Today" value={adminStats.absentToday} icon={UserX} color="bg-rose-600" onClick={() => setStatModal({ title: 'Absent Today', list: adminStats.absentTodayList, icon: UserX, color: 'text-rose-600', bgColor: 'bg-rose-100' })} />
-            <StatCard title="On Leave" value={adminStats.leavesToday} icon={Calendar} color="bg-purple-600" onClick={() => setStatModal({ title: 'On Leave Today', list: adminStats.leavesTodayList, icon: Calendar, color: 'text-purple-600', bgColor: 'bg-purple-100' })} />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-slate-100">
+            {workforceMetrics.map(item => (
+              <button
+                key={item.title}
+                type="button"
+                onClick={() => setStatModal({ title: `${item.title} Today`, list: item.list, icon: item.icon })}
+                className="bg-white p-4 text-left hover:bg-slate-50 transition-colors flex items-center justify-between gap-2 group"
+              >
+                <div>
+                  <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">{item.value}</p>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">{item.title}</p>
+                </div>
+                <ChevronRight size={15} className="text-slate-300 group-hover:text-[#ff5a1f] transition-colors shrink-0" />
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* HR Requests & Approvals + Department Attendance */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h3 className="font-black text-base text-slate-900">Pending HR Requests</h3>
-              <div className="flex flex-wrap gap-2">
-                <Link href="/leaves" className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold">
+        {/* HR Requests Queue + Department Presence */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <h3 className="text-sm font-bold text-slate-900">Pending HR Requests</h3>
+              <div className="flex flex-wrap gap-1.5">
+                <Link href="/leaves" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
                   {pendingCounts.leaves} Leaves
                 </Link>
-                <Link href="/approvals" className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold">
+                <Link href="/approvals" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
                   {pendingCounts.approvals} Approvals
                 </Link>
-                <Link href="/resignations" className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">
+                <Link href="/resignations" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
                   {pendingCounts.resignations} Separations
                 </Link>
-                <Link href="/leaves" className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold">
+                <Link href="/leaves" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
                   {pendingCounts.problems} Issues
                 </Link>
               </div>
             </div>
 
             {pendingLeavesList.length > 0 ? (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
                 {pendingLeavesList.map(leave => (
-                  <div key={leave.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div key={leave.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-white hover:bg-slate-50/50 transition-colors">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-sm text-slate-900">{leave.employeeName}</span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-slate-600 border border-slate-200">{leave.department}</span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">{leave.type}</span>
+                        <span className="font-semibold text-sm text-slate-900">{leave.employeeName}</span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600">{leave.department}</span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold border border-slate-200 text-slate-600">{leave.type}</span>
                       </div>
                       <p className="text-xs text-slate-500 mt-1">
                         {leave.fromDate} to {leave.toDate} {leave.reason ? `• ${leave.reason}` : ''}
@@ -631,42 +664,42 @@ export default function Dashboard() {
                       <button
                         disabled={processingLeaveId === leave.id}
                         onClick={() => handleQuickLeaveAction(leave.id, 'Approved')}
-                        className="px-3 py-2 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
+                        className="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
                       >
-                        <Check size={14} /> Approve
+                        <Check size={13} /> Approve
                       </button>
                       <button
                         disabled={processingLeaveId === leave.id}
                         onClick={() => handleQuickLeaveAction(leave.id, 'Rejected')}
-                        className="px-3 py-2 sm:py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
+                        className="px-3.5 py-2 sm:py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
                       >
-                        <X size={14} /> Reject
+                        <X size={13} /> Reject
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
-                <p className="text-xs font-semibold text-slate-500">No pending leave requests.</p>
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
+                <p className="text-xs font-medium text-slate-500">All clear — no pending leave requests.</p>
               </div>
             )}
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col justify-between gap-4">
             <div>
-              <h3 className="font-black text-base text-slate-900 mb-3">Department Presence</h3>
+              <h3 className="text-sm font-bold text-slate-900 mb-3.5">Department Presence</h3>
               <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
                 {departmentBreakdown.length > 0 ? departmentBreakdown.map(dept => {
                   const active = dept.presentToday + dept.halfDaysToday;
                   const pct = dept.total > 0 ? Math.round((active / dept.total) * 100) : 0;
                   return (
-                    <div key={dept.department} className="space-y-1">
-                      <div className="flex justify-between text-xs font-bold">
+                    <div key={dept.department} className="space-y-1.5">
+                      <div className="flex justify-between text-xs font-semibold">
                         <span className="text-slate-700 truncate">{dept.department}</span>
-                        <span className="text-slate-500">{active}/{dept.total} ({pct}%)</span>
+                        <span className="text-slate-500 tabular-nums">{active}/{dept.total} ({pct}%)</span>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                         <div className="h-full rounded-full bg-[#ff5a1f]" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
@@ -677,48 +710,93 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
               <Link href="/employees" className="text-[#ff5a1f] hover:underline">Employee Directory</Link>
-              <Link href="/reports" className="text-slate-600 hover:underline">Reports</Link>
+              <Link href="/reports" className="text-slate-600 hover:text-slate-900">View Reports</Link>
             </div>
           </div>
         </div>
 
-        {/* Wall of Fame (Employee view/react for HR) */}
+        {/* Grouped Navigation Panels (Clean Hairline List — Zero Multi-Color Boxes) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">HR Management</h3>
+            </div>
+            <div className="grid grid-cols-2 gap-px bg-slate-100">
+              {hrOperationsNav.map(item => (
+                <Link
+                  key={item.title}
+                  href={item.link}
+                  className="bg-white px-3.5 py-3.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors group"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <item.icon size={16} className="text-slate-500 group-hover:text-[#ff5a1f] transition-colors shrink-0" />
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800 truncate">{item.title}</span>
+                  </span>
+                  <ChevronRight size={14} className="text-slate-300 group-hover:text-slate-500 shrink-0" />
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Self-Service &amp; Tools</h3>
+            </div>
+            <div className="grid grid-cols-2 gap-px bg-slate-100">
+              {workspaceNav.map(item => (
+                <Link
+                  key={item.title}
+                  href={item.link}
+                  className="bg-white px-3.5 py-3.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors group"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <item.icon size={16} className="text-slate-500 group-hover:text-[#ff5a1f] transition-colors shrink-0" />
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800 truncate">{item.title}</span>
+                  </span>
+                  <ChevronRight size={14} className="text-slate-300 group-hover:text-slate-500 shrink-0" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Wall of Fame */}
         <WallOfFameCard starPerformers={starPerformers} user={user} onToggleReaction={toggleReaction} />
 
         {statModal && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-              <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-slate-50">
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl w-full max-w-md border border-slate-200 shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100">
                 <div className="flex items-center gap-3">
-                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${statModal.bgColor} ${statModal.color}`}>
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-700">
                     <statModal.icon size={18} />
                   </div>
                   <div>
-                    <h3 className="font-black text-slate-900 text-base">{statModal.title}</h3>
-                    <p className="text-[11px] font-bold text-slate-400 uppercase">{statModal.list?.length || 0} Employees</p>
+                    <h3 className="font-bold text-slate-900 text-base">{statModal.title}</h3>
+                    <p className="text-[11px] font-semibold text-slate-400 uppercase">{statModal.list?.length || 0} Employees</p>
                   </div>
                 </div>
-                <button onClick={() => setStatModal(null)} className="p-1.5 text-slate-400 hover:text-rose-500 bg-white rounded-full border border-slate-200">
-                  <X size={18} />
+                <button onClick={() => setStatModal(null)} className="p-1.5 text-slate-400 hover:text-slate-700 bg-slate-50 rounded-full border border-slate-200">
+                  <X size={17} />
                 </button>
               </div>
               <div className="p-2 max-h-[60vh] overflow-y-auto">
                 {statModal.list && statModal.list.length > 0 ? (
-                  <div className="flex flex-col gap-1 p-2">
+                  <div className="divide-y divide-slate-100">
                     {statModal.list.map((emp, idx) => (
-                      <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50">
+                      <div key={idx} className="flex items-center justify-between p-3 hover:bg-slate-50 rounded-xl transition-colors">
                         <div className="flex items-center gap-2.5">
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${statModal.bgColor} ${statModal.color}`}>
+                          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-slate-100 text-slate-700">
                             {emp.name.charAt(0)}
                           </div>
                           <div>
-                            <p className="font-bold text-sm text-slate-800">{emp.name}</p>
-                            {emp.type && <p className="text-[10px] font-bold text-slate-400 uppercase">{emp.type}</p>}
+                            <p className="font-semibold text-sm text-slate-800">{emp.name}</p>
+                            {emp.type && <p className="text-[10px] font-semibold text-slate-400 uppercase">{emp.type}</p>}
                           </div>
                         </div>
-                        <Link href="/employees" className="text-[11px] font-bold text-[#ff5a1f] bg-orange-50 px-2.5 py-1 rounded-lg">
+                        <Link href="/employees" className="text-[11px] font-semibold text-[#ff5a1f] hover:underline px-2 py-1">
                           View
                         </Link>
                       </div>
@@ -726,7 +804,7 @@ export default function Dashboard() {
                   </div>
                 ) : (
                   <div className="p-8 text-center">
-                    <p className="font-bold text-slate-500 text-sm">No employees in this list today.</p>
+                    <p className="font-semibold text-slate-500 text-sm">No employees in this list today.</p>
                   </div>
                 )}
               </div>
