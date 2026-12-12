@@ -559,22 +559,6 @@ export default function Dashboard() {
                 <p className="text-[9px] font-bold uppercase text-purple-600">Leaves</p>
               </div>
             </div>
-            {empStats.latestPayslip ? (
-              <button
-                onClick={() => downloadPayslip(empStats.latestPayslip.id, empStats.latestPayslip.month)}
-                className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-between transition-colors"
-              >
-                <span>My Payslip ({empStats.latestPayslip.month})</span>
-                <span className="inline-flex items-center gap-1 text-emerald-300">
-                  ₹{Number(empStats.latestPayslip.netSalary || 0).toLocaleString()} <Download size={13} />
-                </span>
-              </button>
-            ) : (
-              <Link href="/salary" className="w-full py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-between border border-slate-200 transition-colors">
-                <span>My Payslips &amp; Payroll</span>
-                <ChevronRight size={14} />
-              </Link>
-            )}
           </div>
         </div>
 
