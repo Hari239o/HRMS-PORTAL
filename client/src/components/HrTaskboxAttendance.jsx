@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -93,14 +93,16 @@ export default function HrTaskboxAttendance({ user }) {
   const [markingKey, setMarkingKey] = useState(null);
   const [exportingType, setExportingType] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const selectedDateRef = useRef(null);
 
   const fetchRoster = async () => {
     setLoading(true);
     try {
       const res = await api.get(
-        `/reports/taskbox-attendance?month=${monthNum}&year=${yearNum}`
+        `/api/reports/taskbox-attendance?month=${monthNum}&year=${yearNum}`
       );
       setRosterData(res.data);
+      setFeedback((prev) => (prev?.type === 'error' ? null : prev));
 
       if (res.data?.today) {
         const todayMonth = Number(res.data.today.slice(5, 7));
@@ -128,6 +130,16 @@ export default function HrTaskboxAttendance({ user }) {
   useEffect(() => {
     fetchRoster();
   }, [monthNum, yearNum]);
+
+  useEffect(() => {
+    if (selectedDateRef.current) {
+      selectedDateRef.current.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [selectedDate, rosterData]);
 
   useEffect(() => {
     if (selectedEmployee) {
@@ -159,7 +171,7 @@ export default function HrTaskboxAttendance({ user }) {
     const key = `${employeeId}-${dateStr}`;
     setMarkingKey(key);
     try {
-      const res = await api.post('/attendance/manual', {
+      const res = await api.post('/api/attendance/manual', {
         employeeId,
         date: dateStr,
         status,
@@ -188,12 +200,13 @@ export default function HrTaskboxAttendance({ user }) {
       if (employeeId) {
         params.append('employeeId', String(employeeId));
       }
-      const res = await api.get(`/reports/export?${params.toString()}`, {
+      const res = await api.get(`/api/reports/export?${params.toString()}`, {
         responseType: 'blob',
       });
       const ext = formatType === 'excel' ? 'xlsx' : 'pdf';
       const empTag = employeeId
         ? `_${
+            selectedEmployee?.empId ||
             selectedEmployee?.employeeId ||
             selectedEmployee?.name?.replace(/\s+/g, '_') ||
             employeeId
@@ -235,8 +248,12 @@ export default function HrTaskboxAttendance({ user }) {
   const leaveMap = useMemo(() => {
     const map = {};
     (rosterData?.approvedLeaves || []).forEach((l) => {
-      let curr = new Date(`${l.startDate}T00:00:00Z`);
-      const end = new Date(`${l.endDate}T00:00:00Z`);
+      const fromStr = l.fromDate || l.startDate;
+      const toStr = l.toDate || l.endDate;
+      if (!fromStr || !toStr) return;
+      let curr = new Date(`${fromStr}T00:00:00Z`);
+      const end = new Date(`${toStr}T00:00:00Z`);
+      if (Number.isNaN(curr.getTime()) || Number.isNaN(end.getTime())) return;
       while (curr <= end) {
         map[`${l.employeeId}_${curr.toISOString().split('T')[0]}`] = l.type;
         curr.setUTCDate(curr.getUTCDate() + 1);
@@ -285,6 +302,7 @@ export default function HrTaskboxAttendance({ user }) {
         !q ||
         e.name?.toLowerCase().includes(q) ||
         e.department?.toLowerCase().includes(q) ||
+        e.empId?.toLowerCase().includes(q) ||
         e.employeeId?.toLowerCase().includes(q);
       if (!matchesSearch) return false;
 
@@ -391,7 +409,7 @@ export default function HrTaskboxAttendance({ user }) {
                   {emp.name}
                 </h2>
                 <p className="text-xs text-slate-500 truncate">
-                  {emp.department || 'Staff'} • {emp.employeeId || `EMP-${emp.id}`}
+                  {emp.department || 'Staff'} • {emp.empId || emp.employeeId || `EMP-${emp.id}`}
                 </p>
               </div>
             </div>
@@ -817,6 +835,7 @@ export default function HrTaskboxAttendance({ user }) {
             return (
               <button
                 key={dateStr}
+                ref={active ? selectedDateRef : null}
                 type="button"
                 onClick={() => setSelectedDate(dateStr)}
                 className={`min-w-[46px] py-2 px-1.5 rounded-xl flex flex-col items-center justify-center shrink-0 transition ${
@@ -941,7 +960,7 @@ export default function HrTaskboxAttendance({ user }) {
                         {emp.name}
                       </h3>
                       <p className="text-xs text-slate-500 truncate">
-                        {emp.department || 'Staff'} • {emp.employeeId || `EMP-${emp.id}`}
+                        {emp.department || 'Staff'} • {emp.empId || emp.employeeId || `EMP-${emp.id}`}
                       </p>
                     </div>
                   </button>
