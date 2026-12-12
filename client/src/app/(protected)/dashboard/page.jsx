@@ -32,7 +32,7 @@ import {
   Check
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { hasAdminAccess, isSuperAdmin } from '@/utils/rbac';
+import { hasAdminAccess, isSuperAdmin, getHrMode, setHrMode } from '@/utils/rbac';
 import {
   BarChart,
   Bar,
@@ -218,6 +218,11 @@ export default function Dashboard() {
   const [processingLeaveId, setProcessingLeaveId] = useState(null);
   const [hrTab, setHrTab] = useState('employees'); // 'employees' | 'personal'
   const [starDeclarationForm, setStarDeclarationForm] = useState({ employeeId: '', badge: 'week', theme: 'star' });
+
+  useEffect(() => {
+    const mode = getHrMode();
+    setHrTab(mode === 'mine' ? 'personal' : 'employees');
+  }, []);
 
   // Shared State
   const [starPerformers, setStarPerformers] = useState([]);
@@ -522,7 +527,7 @@ export default function Dashboard() {
         <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1">
           <button
             type="button"
-            onClick={() => setHrTab('employees')}
+            onClick={() => { setHrTab('employees'); setHrMode('employees'); }}
             className={`py-2.5 px-3 rounded-lg text-xs font-black tracking-wide transition-all flex items-center justify-center gap-1.5 ${
               hrTab === 'employees'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -538,7 +543,7 @@ export default function Dashboard() {
           </button>
           <button
             type="button"
-            onClick={() => setHrTab('personal')}
+            onClick={() => { setHrTab('personal'); setHrMode('mine'); }}
             className={`py-2.5 px-3 rounded-lg text-xs font-black tracking-wide transition-all flex items-center justify-center gap-1.5 ${
               hrTab === 'personal'
                 ? 'bg-white text-slate-900 shadow-sm'

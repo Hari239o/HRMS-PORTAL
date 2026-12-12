@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import api from '@/utils/api';
 import { useAuth } from '@/context/AuthContext';
 import toast from 'react-hot-toast';
-import { hasAdminAccess, isSuperAdmin } from '@/utils/rbac';
+import { hasAdminAccess, isSuperAdmin, getHrMode } from '@/utils/rbac';
 import { 
   Plus, Calendar, Clock, CheckCircle2, XCircle, Info, MessageSquare, AlertTriangle, 
   ShieldAlert, Search, Filter, Activity, Download, ArrowRight, Paperclip, Users
@@ -15,16 +15,17 @@ const Leaves = () => {
   
   // Tabs: 'leaves' | 'problems'
   const [activeTab, setActiveTab] = useState('leaves');
-  const [viewScope, setViewScope] = useState('all'); // 'all' | 'mine' | 'employees'
+  const [viewScope, setViewScope] = useState('employees'); // 'employees' (HR DESK) | 'mine' (MY SPACE)
 
   useEffect(() => {
+    setViewScope(getHrMode());
     if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get('tab');
-      const viewParam = params.get('view');
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
       if (tabParam === 'leaves' || tabParam === 'problems') setActiveTab(tabParam);
-      if (viewParam === 'mine' || viewParam === 'employees') setViewScope(viewParam);
     }
+    const syncMode = () => setViewScope(getHrMode());
+    window.addEventListener('geonixa-hr-mode', syncMode);
+    return () => window.removeEventListener('geonixa-hr-mode', syncMode);
   }, []);
 
   // Search & Filter State
@@ -155,11 +156,14 @@ const Leaves = () => {
     return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
   };
 
-  // Filtering Logic
+  // Filtering Logic (strict isolation for HR between HR DESK and MY SPACE)
+  const isHrUser = user?.role === 'hr';
   const filteredLeaves = leaves.filter(leave => {
-    const matchesScope = viewScope === 'all'
-      || (viewScope === 'mine' && leave.employeeId === user?.id)
-      || (viewScope === 'employees' && leave.employeeId !== user?.id && leave.employee?.role !== 'hr' && leave.employee?.role !== 'admin');
+    const matchesScope = !isHrUser
+      ? true
+      : viewScope === 'mine'
+        ? leave.employeeId === user?.id
+        : (leave.employeeId !== user?.id && leave.employee?.role !== 'hr' && leave.employee?.role !== 'admin');
     const matchesSearch = leave.type?.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           leave.reason?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           leave.employee?.name?.toLowerCase().includes(searchQuery.toLowerCase());
@@ -169,9 +173,11 @@ const Leaves = () => {
   });
 
   const filteredProblems = problems.filter(problem => {
-    const matchesScope = viewScope === 'all'
-      || (viewScope === 'mine' && problem.employeeId === user?.id)
-      || (viewScope === 'employees' && problem.employeeId !== user?.id && problem.employee?.role !== 'hr' && problem.employee?.role !== 'admin');
+    const matchesScope = !isHrUser
+      ? true
+      : viewScope === 'mine'
+        ? problem.employeeId === user?.id
+        : (problem.employeeId !== user?.id && problem.employee?.role !== 'hr' && problem.employee?.role !== 'admin');
     const matchesSearch = problem.title?.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           problem.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           problem.category?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -181,9 +187,9 @@ const Leaves = () => {
     return matchesScope && matchesSearch && matchesStatus;
   });
 
-  // Admin Quick Stats
-  const pendingLeavesCount = leaves.filter(l => l.status === 'Pending').length;
-  const openProblemsCount = problems.filter(p => p.status === 'Pending').length;
+  // Admin Quick Stats (strictly scoped)
+  const pendingLeavesCount = filteredLeaves.filter(l => l.status === 'Pending').length;
+  const openProblemsCount = filteredProblems.filter(p => p.status === 'Pending').length;
 
   const getPriorityColor = (priority) => {
     switch(priority) {
@@ -238,8 +244,8 @@ const Leaves = () => {
         </div>
       </div>
 
-      {/* Admin Quick Stats & Export */}
-      {hasAdminAccess(user) && (
+      {/* Admin Quick Stats & Export (shown strictly in Admin or HR DESK mode) */}
+      {(isSuperAdmin(user) || (isHrUser && viewScope === 'employees')) && (
         <div className="flex flex-col sm:flex-row justify-between items-center gap-4 relative z-10">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 w-full sm:w-auto">
             <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-xl hover:shadow-2xl hover:-translate-y-1 transition-all flex items-center gap-5 relative overflow-hidden group">
@@ -267,25 +273,6 @@ const Leaves = () => {
           <button className="w-full sm:w-auto bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:text-[#eb4917] hover:border-[#eb4917] px-6 py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-3 shadow-lg transition-all duration-300 hover:shadow-xl">
             <Download size={18} /> Export Records
           </button>
-        </div>
-      )}
-
-      {user?.role === 'hr' && (
-        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-3 gap-1 max-w-md relative z-10">
-          {[
-            { id: 'all', label: 'All' },
-            { id: 'employees', label: 'Employees' },
-            { id: 'mine', label: 'My Requests (→ Admin)' }
-          ].map(opt => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setViewScope(opt.id)}
-              className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${viewScope === opt.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-            >
-              {opt.label}
-            </button>
-          ))}
         </div>
       )}
 
@@ -318,7 +305,7 @@ const Leaves = () => {
             <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-[#eb4917] font-bold text-xs">▼</div>
           </div>
           {activeTab === 'leaves' ? (
-            user.role !== 'admin' && (
+            (user.role !== 'admin' && !(isHrUser && viewScope === 'employees')) && (
               <button 
                 onClick={() => setShowLeaveForm(true)}
                 className="bg-[#eb4917] hover:bg-[#d43f10] text-white px-4 py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 shadow-lg shadow-[#eb4917]/30 transition-all duration-300 transform hover:-translate-y-1 flex-1 sm:flex-none sm:w-auto whitespace-nowrap"
@@ -327,7 +314,7 @@ const Leaves = () => {
               </button>
             )
           ) : (
-            user.role !== 'admin' && (
+            (user.role !== 'admin' && !(isHrUser && viewScope === 'employees')) && (
               <button 
                 onClick={() => setShowProblemForm(true)}
                 className="bg-[#eb4917] hover:bg-[#d43f10] text-white px-4 py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 shadow-lg shadow-[#eb4917]/30 transition-all duration-300 transform hover:-translate-y-1 flex-1 sm:flex-none sm:w-auto whitespace-nowrap"

@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { hasAdminAccess, isSuperAdmin, hasApproverAccess } from '@/utils/rbac';
+import { useState, useEffect } from 'react';
+import { hasAdminAccess, isSuperAdmin, hasApproverAccess, getHrMode } from '@/utils/rbac';
 import NotificationBell from '@/components/NotificationBell';
 import { 
   LayoutDashboard, 
@@ -36,14 +37,25 @@ import {
 const Sidebar = ({ isOpen, setIsOpen }) => {
   const { user, logout, portalMode, setPortalMode } = useAuth();
   const pathname = usePathname();
+  const [hrMode, setHrMode] = useState('employees');
+
+  useEffect(() => {
+    setHrMode(getHrMode());
+    const syncMode = () => setHrMode(getHrMode());
+    window.addEventListener('geonixa-hr-mode', syncMode);
+    return () => window.removeEventListener('geonixa-hr-mode', syncMode);
+  }, []);
+
+  const isHrUser = user?.role === 'hr';
+  const viewSuffix = isHrUser ? `?view=${hrMode}` : '';
 
   const menuItems = [
     { name: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
-    { name: 'Attendance', icon: CalendarCheck, path: '/attendance' },
-    { name: 'Leave', icon: FileText, path: '/leaves' },
-    { name: 'Separation', icon: UserMinus, path: '/resignations' },
+    { name: 'Attendance', icon: CalendarCheck, path: `/attendance${viewSuffix}` },
+    { name: 'Leave', icon: FileText, path: `/leaves${viewSuffix}` },
+    { name: 'Separation', icon: UserMinus, path: `/resignations${viewSuffix}` },
     { name: 'Holidays', icon: CalendarDays, path: '/holidays' },
-    { name: isSuperAdmin(user) ? 'DEVICE & TARGET' : 'Performance', icon: Trophy, path: '/performance' },
+    { name: isSuperAdmin(user) ? 'DEVICE & TARGET' : 'Performance', icon: Trophy, path: `/performance${viewSuffix}` },
     { name: 'Post Sales Task Box', icon: ClipboardList, path: '/approvals' },
     { name: 'HR Documents', icon: FileText, path: '/documents' },
     { name: 'Internal Chat', icon: MessageSquare, path: '/chat' },
@@ -128,7 +140,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
               if (item.path === '/approvals' && !hasApproverAccess(user)) return false;
               return true;
             }).map((item) => {
-              const isActive = pathname === item.path;
+              const isActive = pathname === item.path.split('?')[0];
               return (
                 <Link
                   key={item.path}
@@ -143,12 +155,12 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
           </div>
         </div>
 
-        {!isStudent && hasAdminAccess(user) && (
+        {!isStudent && (isSuperAdmin(user) || (isHrUser && hrMode === 'employees')) && (
           <div>
             <p className="px-4 mb-4 mt-6 text-[10px] font-black text-slate-400 uppercase tracking-[0.15em]">Administration</p>
             <div className="space-y-1.5">
               {adminItems.map((item) => {
-                const isActive = pathname === item.path;
+                const isActive = pathname === item.path.split('?')[0];
                 return (
                   <Link
                     key={item.path}

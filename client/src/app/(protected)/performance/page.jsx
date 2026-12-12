@@ -8,16 +8,16 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, Trophy, Star, Shield, Award, Send, Users, Smartphone, RefreshCw, Trash2, Download, Search, X, Target, TrendingUp, Sparkles, Clock, Wallet, CheckCircle2, CheckCircle, Mail, Phone, LinkIcon, ClipboardList, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { hasAdminAccess, isSuperAdmin, hasApproverAccess } from '@/utils/rbac';
+import { hasAdminAccess, isSuperAdmin, hasApproverAccess, getHrMode } from '@/utils/rbac';
 
 export default function Performance() {
   const { user } = useAuth();
   const [hrPerfView, setHrPerfView] = useState('employees');
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const viewParam = new URLSearchParams(window.location.search).get('view');
-      if (viewParam === 'mine' || viewParam === 'employees') setHrPerfView(viewParam);
-    }
+    setHrPerfView(getHrMode());
+    const syncMode = () => setHrPerfView(getHrMode());
+    window.addEventListener('geonixa-hr-mode', syncMode);
+    return () => window.removeEventListener('geonixa-hr-mode', syncMode);
   }, []);
   const isHrUser = user?.role === 'hr';
   const isStandardEmployee = !['admin', 'hr', 'manager', 'post_sales', 'post sales'].includes(user?.role) || (isHrUser && hrPerfView === 'mine');
@@ -362,24 +362,6 @@ export default function Performance() {
 
   return (
     <div className="space-y-8 pb-12 max-w-7xl mx-auto">
-      {isHrUser && (
-        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 max-w-sm">
-          <button
-            type="button"
-            onClick={() => setHrPerfView('employees')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrPerfView === 'employees' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-          >
-            Employee Performance
-          </button>
-          <button
-            type="button"
-            onClick={() => setHrPerfView('mine')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrPerfView === 'mine' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-          >
-            My Performance
-          </button>
-        </div>
-      )}
       
       {isStandardEmployee && (
   <>

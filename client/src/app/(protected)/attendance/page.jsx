@@ -6,7 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import toast from 'react-hot-toast';
 import { Clock, CheckCircle, Fingerprint, Filter, Users, MapPin, AlertCircle, X, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Briefcase } from 'lucide-react';
 import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, format, isSameMonth, isToday, addMonths, subMonths } from 'date-fns';
-import { hasAdminAccess, isSuperAdmin } from '@/utils/rbac';
+import { hasAdminAccess, isSuperAdmin, getHrMode } from '@/utils/rbac';
 
 const OFFICE_LOCATION = {
   latitude: parseFloat(process.env.NEXT_PUBLIC_OFFICE_LAT) || 17.4214982,
@@ -99,15 +99,13 @@ export default function Attendance() {
   
   const [currentCalendarDate, setCurrentCalendarDate] = useState(new Date());
   const [remainingChances, setRemainingChances] = useState(4);
-  const [hrView, setHrView] = useState('mine');
+  const [hrView, setHrView] = useState('employees');
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const viewParam = new URLSearchParams(window.location.search).get('view');
-      if (viewParam === 'employees' || viewParam === 'mine') {
-        setHrView(viewParam);
-      }
-    }
+    setHrView(getHrMode());
+    const syncMode = () => setHrView(getHrMode());
+    window.addEventListener('geonixa-hr-mode', syncMode);
+    return () => window.removeEventListener('geonixa-hr-mode', syncMode);
   }, []);
 
   const isHrUser = user?.role === 'hr';
@@ -385,26 +383,6 @@ export default function Attendance() {
           </p>
         </div>
       </div>
-
-      {/* HR Mode Switcher: My Attendance (sent to Admin) vs Employees Attendance */}
-      {isHrUser && (
-        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 max-w-md">
-          <button
-            type="button"
-            onClick={() => setHrView('mine')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrView === 'mine' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            My Attendance (→ Admin)
-          </button>
-          <button
-            type="button"
-            onClick={() => setHrView('employees')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrView === 'employees' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            Employees Attendance
-          </button>
-        </div>
-      )}
 
       {showPersonalTerminal ? (
         <div className="flex flex-col items-center justify-center py-6 md:py-12 relative">

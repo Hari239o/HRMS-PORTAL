@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import api from '@/utils/api';
 import { useAuth } from '@/context/AuthContext';
 import toast from 'react-hot-toast';
-import { hasAdminAccess, isSuperAdmin } from '@/utils/rbac';
+import { hasAdminAccess, isSuperAdmin, getHrMode } from '@/utils/rbac';
 import { 
   UserMinus, Calendar, Clock, CheckCircle2, XCircle, Info, MessageSquare, AlertTriangle, 
   Search, Filter, Activity, ArrowRight, Briefcase
@@ -16,13 +16,13 @@ const Resignations = () => {
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
-  const [viewScope, setViewScope] = useState('all');
+  const [viewScope, setViewScope] = useState('employees');
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const viewParam = new URLSearchParams(window.location.search).get('view');
-      if (viewParam === 'mine' || viewParam === 'employees') setViewScope(viewParam);
-    }
+    setViewScope(getHrMode());
+    const syncMode = () => setViewScope(getHrMode());
+    window.addEventListener('geonixa-hr-mode', syncMode);
+    return () => window.removeEventListener('geonixa-hr-mode', syncMode);
   }, []);
 
   // Resignations State
@@ -133,20 +133,25 @@ const Resignations = () => {
     }
   };
 
-  const filteredResignations = resignations.filter(r => {
-    const matchesScope = viewScope === 'all'
-      || (viewScope === 'mine' && r.employeeId === user?.id)
-      || (viewScope === 'employees' && r.employeeId !== user?.id && r.employeeRole !== 'hr' && r.employeeRole !== 'admin');
+  const isHrUser = user?.role === 'hr';
+  const scopedResignations = resignations.filter(r => {
+    if (!isHrUser) return true;
+    return viewScope === 'mine'
+      ? r.employeeId === user?.id
+      : (r.employeeId !== user?.id && r.employeeRole !== 'hr' && r.employeeRole !== 'admin');
+  });
+
+  const filteredResignations = scopedResignations.filter(r => {
     const matchesSearch = 
       (r.reason && r.reason.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (r.employeeName && r.employeeName.toLowerCase().includes(searchQuery.toLowerCase()));
     const matchesStatus = statusFilter === 'All' || r.status === statusFilter;
-    return matchesScope && matchesSearch && matchesStatus;
+    return matchesSearch && matchesStatus;
   });
 
-  const totalResigned = resignations.filter(r => r.status === 'Offboarded').length;
-  const servingNotice = resignations.filter(r => r.status === 'Serving Notice').length;
-  const pendingRequests = resignations.filter(r => r.status === 'Pending').length;
+  const totalResigned = scopedResignations.filter(r => r.status === 'Offboarded').length;
+  const servingNotice = scopedResignations.filter(r => r.status === 'Serving Notice').length;
+  const pendingRequests = scopedResignations.filter(r => r.status === 'Pending').length;
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans">
@@ -177,7 +182,7 @@ const Resignations = () => {
               <button onClick={() => fetchResignations()} className="px-5 py-3 rounded-xl bg-white/5 hover:bg-white/10 text-white font-bold text-sm transition-all border border-white/10 flex items-center gap-2">
                 <Activity size={16} /> Refresh
               </button>
-              {user.role !== 'admin' && (
+              {user.role !== 'admin' && !(isHrUser && viewScope === 'employees') && (
                 <button 
                   onClick={() => setShowResignationForm(true)} 
                   className="px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-600 text-white font-bold text-sm transition-all shadow-lg shadow-blue-500/25 flex items-center gap-2"
@@ -189,27 +194,9 @@ const Resignations = () => {
           </div>
         </div>
 
-        {/* Admin Metrics Dashboard */}
-        {hasAdminAccess(user) && (
+        {/* Admin Metrics Dashboard (Strictly HR DESK or Admin) */}
+        {(isSuperAdmin(user) || (isHrUser && viewScope === 'employees')) && (
           <div className="space-y-4">
-            {user?.role === 'hr' && (
-              <div className="bg-slate-200/70 p-1 rounded-xl grid grid-cols-3 gap-1 max-w-md">
-                {[
-                  { id: 'all', label: 'All' },
-                  { id: 'employees', label: 'Employees' },
-                  { id: 'mine', label: 'My Separation (→ Admin)' }
-                ].map(opt => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setViewScope(opt.id)}
-                    className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${viewScope === opt.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex items-center gap-6">
               <div className="w-14 h-14 rounded-full bg-amber-50 flex items-center justify-center text-amber-500">
