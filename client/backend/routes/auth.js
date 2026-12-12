@@ -7,7 +7,7 @@ const { generateSignedUrl } = require('../utils/gcs');
 const router = express.Router();
 
 const hasMultiDeviceAccess = (role) => {
-  return role === 'admin';
+  return role === 'admin' || role === 'hr' || role === 'manager' || role.endsWith('_manager');
 };
 
 const requiresDeviceLock = (role) => {

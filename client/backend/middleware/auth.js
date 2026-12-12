@@ -2,7 +2,7 @@ const jwt = require('jsonwebtoken');
 const prisma = require('../../prisma/client');
 
 const hasMultiDeviceAccess = (role) => {
-  return role === 'admin' || role === 'manager' || role.endsWith('_manager');
+  return role === 'admin' || role === 'hr' || role === 'manager' || role.endsWith('_manager');
 };
 
 const authenticate = async (req, res, next) => {

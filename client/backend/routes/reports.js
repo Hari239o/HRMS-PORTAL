@@ -151,7 +151,7 @@ router.get('/monthly', authenticate, authorize(['admin', 'hr']), async (req, res
   }
 });
 
-router.get('/export', authenticate, authorize(['admin']), async (req, res) => {
+router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res) => {
   try {
     const { month, year } = req.query;
     
@@ -687,26 +687,79 @@ router.get('/dashboard-full', authenticate, authorize(['admin', 'hr']), async (r
   try {
     const workforce = await prisma.employee.findMany({ where: { role: { not: 'admin' } } });
     const allEmployees = await prisma.employee.findMany({ orderBy: { name: 'asc' } });
-    const starPerformers = await prisma.employee.findMany({
+    const starPerformersRaw = await prisma.employee.findMany({
       where: { starPerformer: { not: 'none' } },
-      select: { id: true, name: true, avatar: true, starPerformer: true }
+      select: {
+        id: true,
+        name: true,
+        department: true,
+        avatar: true,
+        starPerformer: true,
+        receivedReactions: {
+          include: {
+            sender: { select: { name: true } }
+          }
+        }
+      }
     });
+    const starPerformers = starPerformersRaw.map(sp => ({
+      id: sp.id,
+      name: sp.name,
+      department: sp.department,
+      avatar: sp.avatar,
+      starPerformer: sp.starPerformer,
+      reactions: sp.receivedReactions || []
+    }));
 
-    const [attendanceRecords, monthlyAttendance, recentLeaves, recentProblems] = await Promise.all([
+    const [
+      attendanceRecords,
+      monthlyAttendance,
+      recentLeaves,
+      recentProblems,
+      pendingLeavesRaw,
+      pendingApprovalsRaw,
+      pendingResignationsCount,
+      openProblemsCount,
+      personalLeaves,
+      personalSalaries
+    ] = await Promise.all([
       prisma.attendance.findMany({ where: { date: today } }),
       prisma.attendance.findMany({ where: { date: { gte: startDate, lte: endDate } } }),
       prisma.leave.findMany({ orderBy: { createdAt: 'desc' }, take: 10, include: { employee: { select: { name: true } } } }),
-      prisma.problem.findMany({ orderBy: { createdAt: 'desc' }, take: 10 })
+      prisma.problem.findMany({ orderBy: { createdAt: 'desc' }, take: 10 }),
+      prisma.leave.findMany({
+        where: { status: 'Pending' },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        include: { employee: { select: { name: true, department: true } } }
+      }),
+      prisma.approval.findMany({
+        where: { status: 'pending' },
+        orderBy: { createdAt: 'desc' },
+        take: 10
+      }),
+      prisma.resignation.count({ where: { status: 'Pending' } }),
+      prisma.problem.count({ where: { status: 'Pending' } }),
+      prisma.leave.findMany({ where: { employeeId: req.user.id }, orderBy: { createdAt: 'desc' } }),
+      prisma.salary.findMany({ where: { employeeId: req.user.id, status: 'Released' }, orderBy: { month: 'desc' }, take: 3 })
     ]);
 
     // 1. Dashboard Stats
     let presentTodayList = [];
     let halfDaysTodayList = [];
     const attendedEmpIds = new Set();
+    const todayStatusByEmp = new Map();
     attendanceRecords.forEach(data => {
       const empName = workforce.find(e => e.id === data.employeeId)?.name || 'Unknown';
-      if (data.status === 'Present') { presentTodayList.push({ id: data.employeeId, name: empName }); attendedEmpIds.add(data.employeeId); }
-      else if (data.status === 'Half Day' || data.status === 'Late') { halfDaysTodayList.push({ id: data.employeeId, name: empName, status: data.status }); attendedEmpIds.add(data.employeeId); }
+      if (data.status === 'Present') {
+        presentTodayList.push({ id: data.employeeId, name: empName });
+        attendedEmpIds.add(data.employeeId);
+        todayStatusByEmp.set(data.employeeId, 'Present');
+      } else if (data.status === 'Half Day' || data.status === 'Late') {
+        halfDaysTodayList.push({ id: data.employeeId, name: empName, status: data.status });
+        attendedEmpIds.add(data.employeeId);
+        todayStatusByEmp.set(data.employeeId, 'Half Day');
+      }
     });
     let absentTodayList = workforce.filter(emp => !attendedEmpIds.has(emp.id)).map(emp => ({ id: emp.id, name: emp.name }));
     const leavesTodayRecords = await prisma.leave.findMany({
@@ -720,6 +773,22 @@ router.get('/dashboard-full', authenticate, authorize(['admin', 'hr']), async (r
       absentToday: absentTodayList.length, leavesToday: leavesTodayList.length,
       presentTodayList, halfDaysTodayList, absentTodayList, leavesTodayList
     };
+
+    // Department Breakdown for HR Command Center
+    const deptMap = new Map();
+    workforce.forEach(emp => {
+      const dept = emp.department || 'General';
+      if (!deptMap.has(dept)) {
+        deptMap.set(dept, { department: dept, total: 0, presentToday: 0, halfDaysToday: 0, absentToday: 0 });
+      }
+      const entry = deptMap.get(dept);
+      entry.total += 1;
+      const st = todayStatusByEmp.get(emp.id);
+      if (st === 'Present') entry.presentToday += 1;
+      else if (st === 'Half Day') entry.halfDaysToday += 1;
+      else entry.absentToday += 1;
+    });
+    const departmentBreakdown = Array.from(deptMap.values()).sort((a, b) => b.total - a.total);
 
     // 2. Analytics Monthly
     const analytics = { Present: 0, 'Half Day': 0, Absent: 0 };
@@ -740,12 +809,71 @@ router.get('/dashboard-full', authenticate, authorize(['admin', 'hr']), async (r
       avatar: emp.avatar || '', empId: emp.empId || '', designation: emp.designation || ''
     }));
 
+    // 5. Personal Employee Stats (for HR unified Employee + Admin experience)
+    const myTodayAtt = attendanceRecords.find(a => a.employeeId === req.user.id) || null;
+    const myMonthlyAtt = monthlyAttendance.filter(a => a.employeeId === req.user.id);
+    const myPresent = myMonthlyAtt.filter(a => a.status === 'Present').length;
+    const myHalfDay = myMonthlyAtt.filter(a => a.status === 'Half Day' || a.status === 'Late').length;
+    const myAbsent = myMonthlyAtt.filter(a => a.status === 'Absent').length;
+    const myPersonal = {
+      todayRecord: myTodayAtt ? {
+        id: myTodayAtt.id,
+        date: myTodayAtt.date,
+        checkIn: myTodayAtt.checkIn,
+        checkOut: myTodayAtt.checkOut,
+        status: myTodayAtt.status
+      } : null,
+      presentDays: myPresent,
+      halfDays: myHalfDay,
+      absentDays: myAbsent,
+      totalWorkingDays: myPresent + (myHalfDay * 0.5),
+      approvedLeaves: personalLeaves.filter(l => l.status === 'Approved').length,
+      pendingLeaves: personalLeaves.filter(l => l.status === 'Pending').length,
+      latestPayslip: personalSalaries[0] ? {
+        id: personalSalaries[0].id,
+        month: personalSalaries[0].month,
+        netSalary: personalSalaries[0].netSalary,
+        status: personalSalaries[0].status
+      } : null
+    };
+
+    const pendingCounts = {
+      leaves: pendingLeavesRaw.length,
+      approvals: pendingApprovalsRaw.length,
+      resignations: pendingResignationsCount,
+      problems: openProblemsCount
+    };
+
+    const pendingLeavesList = pendingLeavesRaw.slice(0, 6).map(l => ({
+      id: l.id,
+      employeeId: l.employeeId,
+      employeeName: l.employee?.name || 'Unknown',
+      department: l.employee?.department || 'General',
+      type: l.type,
+      fromDate: l.fromDate.toISOString().split('T')[0],
+      toDate: l.toDate.toISOString().split('T')[0],
+      reason: l.reason || ''
+    }));
+
+    const pendingApprovalsList = pendingApprovalsRaw.slice(0, 6).map(a => ({
+      id: a.id,
+      type: a.type,
+      title: a.title,
+      requestedByName: a.requestedByName || 'Employee',
+      createdAt: a.createdAt
+    }));
+
     res.json({
       dashboardStats,
       analytics,
       recentActivity: activities,
       allEmployees: formattedEmployees,
-      starPerformers
+      starPerformers,
+      departmentBreakdown,
+      pendingCounts,
+      pendingLeavesList,
+      pendingApprovalsList,
+      myPersonal
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

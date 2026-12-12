@@ -107,7 +107,7 @@ export default function Salary() {
   };
 
   const downloadPayslip = async (salary) => {
-    if (user.role !== 'admin' && salary.status !== 'Released') {
+    if (!hasAdminAccess(user) && salary.status !== 'Released') {
       return toast.error('Payslip is not yet released.');
     }
     try {
@@ -239,7 +239,7 @@ export default function Salary() {
                     onClick={() => downloadPayslip(s)}
                     className={`p-2 rounded-lg ${s.status === 'Released' || hasAdminAccess(user) ? 'text-blue-600 hover:bg-blue-50' : 'text-slate-400 cursor-not-allowed'}`}
                     title={s.status === 'Released' ? 'Download Payslip' : 'Payslip not released yet'}
-                    disabled={s.status !== 'Released' && user.role !== 'admin'}
+                    disabled={s.status !== 'Released' && !hasAdminAccess(user)}
                   >
                     <Download size={18} />
                   </button>

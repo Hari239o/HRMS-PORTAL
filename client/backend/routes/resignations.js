@@ -5,8 +5,9 @@ const router = express.Router();
 
 router.get('/', authenticate, async (req, res) => {
   try {
+    const isAdminOrHr = req.user.role === 'admin' || req.user.role === 'hr';
     let whereClause = {};
-    if (req.user.role !== 'admin') {
+    if (!isAdminOrHr || req.query.scope === 'mine') {
       whereClause.employeeId = req.user.id;
     }
     
@@ -15,7 +16,7 @@ router.get('/', authenticate, async (req, res) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    if (req.user.role === 'admin') {
+    if (isAdminOrHr && req.query.scope !== 'mine') {
       const employees = await prisma.employee.findMany();
       const employeesMap = {};
       employees.forEach(emp => { employeesMap[emp.id] = emp; });
@@ -81,7 +82,7 @@ router.post('/', authenticate, async (req, res) => {
 
     // Notify admins about new resignation
     try {
-      const admins = await prisma.employee.findMany({ where: { role: 'admin' } });
+      const admins = await prisma.employee.findMany({ where: { role: { in: ['admin', 'hr'] } } });
       for (const admin of admins) {
         await prisma.notification.create({
           data: {
@@ -160,7 +161,7 @@ router.patch('/:id/withdraw', authenticate, async (req, res) => {
 
     // Notify admins about withdrawal
     try {
-      const admins = await prisma.employee.findMany({ where: { role: 'admin' } });
+      const admins = await prisma.employee.findMany({ where: { role: { in: ['admin', 'hr'] } } });
       for (const admin of admins) {
         await prisma.notification.create({
           data: {

@@ -69,8 +69,8 @@ router.post('/', authenticate, upload.single('document'), async (req, res) => {
         });
       }
 
-      // Notify all admins via in-app notification
-      const admins = await prisma.employee.findMany({ where: { role: 'admin' } });
+      // Notify all admins & HR via in-app notification
+      const admins = await prisma.employee.findMany({ where: { role: { in: ['admin', 'hr'] } } });
       for (const admin of admins) {
         await prisma.notification.create({
           data: {
@@ -95,7 +95,8 @@ router.post('/', authenticate, upload.single('document'), async (req, res) => {
 router.get('/', authenticate, async (req, res) => {
   try {
     let leaves = [];
-    if (req.user.role !== 'admin') {
+    const isAdminOrHr = req.user.role === 'admin' || req.user.role === 'hr';
+    if (!isAdminOrHr || req.query.scope === 'mine') {
       leaves = await prisma.leave.findMany({
         where: { employeeId: req.user.id },
         include: { employee: true },

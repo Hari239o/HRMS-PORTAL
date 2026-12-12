@@ -109,7 +109,8 @@ router.get('/', authenticate, async (req, res) => {
   const { role, id } = req.user;
   try {
     let salaries = [];
-    if (role !== 'admin') {
+    const isAdminOrHr = role === 'admin' || role === 'hr';
+    if (!isAdminOrHr || req.query.scope === 'mine') {
       const records = await prisma.salary.findMany({
         where: { employeeId: id },
         include: { employee: true }
