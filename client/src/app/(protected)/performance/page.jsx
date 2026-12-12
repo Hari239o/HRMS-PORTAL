@@ -12,7 +12,15 @@ import { hasAdminAccess, isSuperAdmin, hasApproverAccess } from '@/utils/rbac';
 
 export default function Performance() {
   const { user } = useAuth();
-  const isStandardEmployee = !['admin', 'hr', 'manager', 'post_sales', 'post sales'].includes(user?.role);
+  const [hrPerfView, setHrPerfView] = useState('employees');
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const viewParam = new URLSearchParams(window.location.search).get('view');
+      if (viewParam === 'mine' || viewParam === 'employees') setHrPerfView(viewParam);
+    }
+  }, []);
+  const isHrUser = user?.role === 'hr';
+  const isStandardEmployee = !['admin', 'hr', 'manager', 'post_sales', 'post sales'].includes(user?.role) || (isHrUser && hrPerfView === 'mine');
   const isPostSales = user?.role === 'post_sales' || user?.role === 'post sales';
   const [clearances, setClearances] = useState([]);
   const [selectedClearance, setSelectedClearance] = useState(null);
@@ -354,6 +362,24 @@ export default function Performance() {
 
   return (
     <div className="space-y-8 pb-12 max-w-7xl mx-auto">
+      {isHrUser && (
+        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 max-w-sm">
+          <button
+            type="button"
+            onClick={() => setHrPerfView('employees')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrPerfView === 'employees' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            Employee Performance
+          </button>
+          <button
+            type="button"
+            onClick={() => setHrPerfView('mine')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrPerfView === 'mine' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            My Performance
+          </button>
+        </div>
+      )}
       
       {isStandardEmployee && (
   <>
@@ -847,7 +873,7 @@ export default function Performance() {
       )}
 
       {/* ADMIN CONTROL PANEL OVERHAUL */}
-      {hasAdminAccess(user) && (
+      {hasAdminAccess(user) && !(isHrUser && hrPerfView === 'mine') && (
         <div className="space-y-8 animate-in slide-in-from-bottom-8 duration-700 delay-500 mt-8 relative">
           
           {/* Animated Background Bubbles */}

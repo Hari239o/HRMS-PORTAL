@@ -99,16 +99,42 @@ export default function Attendance() {
   
   const [currentCalendarDate, setCurrentCalendarDate] = useState(new Date());
   const [remainingChances, setRemainingChances] = useState(4);
+  const [hrView, setHrView] = useState('mine');
 
-  let filteredHistory = history.filter(row => {
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const viewParam = new URLSearchParams(window.location.search).get('view');
+      if (viewParam === 'employees' || viewParam === 'mine') {
+        setHrView(viewParam);
+      }
+    }
+  }, []);
+
+  const isHrUser = user?.role === 'hr';
+  const isEmployeeManagementMode = isSuperAdmin(user) || (isHrUser && hrView === 'employees');
+  const showPersonalTerminal = user?.role !== 'admin' && (!isHrUser || hrView === 'mine');
+
+  const scopedHistory = history.filter(row => {
+    if (isHrUser) {
+      if (hrView === 'mine') {
+        return !user?.id || row.employeeId === user.id;
+      }
+      return row.employeeId !== user?.id && row.employee?.role !== 'hr' && row.employee?.role !== 'admin';
+    }
+    return true;
+  });
+
+  let filteredHistory = scopedHistory.filter(row => {
     let match = true;
-    if (filterDay && row.date !== filterDay) match = false;
-    if (filterMonth && !row.date.startsWith(filterMonth)) match = false;
-    if (filterEmployee && row.employee?.name !== filterEmployee) match = false;
+    if (isEmployeeManagementMode) {
+      if (filterDay && row.date !== filterDay) match = false;
+      if (filterMonth && !row.date.startsWith(filterMonth)) match = false;
+      if (filterEmployee && row.employee?.name !== filterEmployee) match = false;
+    }
     return match;
   });
 
-  if (filterDay && hasAdminAccess(user) && allEmployees.length > 0) {
+  if (filterDay && isEmployeeManagementMode && allEmployees.length > 0) {
     const presentIds = new Set(filteredHistory.map(r => r.employeeId));
     const absentEmployees = allEmployees.filter(emp => !presentIds.has(emp.id) && emp.role !== 'admin' && (isSuperAdmin(user) || emp.role !== 'hr'));
     
@@ -132,18 +158,19 @@ export default function Attendance() {
     filteredHistory = [...filteredHistory, ...finalDummyRecords];
   }
 
-  const uniqueEmployees = [...new Set(history.map(row => row.employee?.name).filter(Boolean))];
+  const uniqueEmployees = [...new Set(scopedHistory.map(row => row.employee?.name).filter(Boolean))];
   
   const calendarMonthStart = startOfMonth(currentCalendarDate);
   const calendarMonthEnd = endOfMonth(currentCalendarDate);
   
-  const currentMonthHistory = filteredHistory.filter(r => {
-    return r.date >= format(calendarMonthStart, 'yyyy-MM-dd') && r.date <= format(calendarMonthEnd, 'yyyy-MM-dd');
+  const personalMonthHistory = history.filter(r => {
+    const isMine = !user?.id || r.employeeId === user.id;
+    return isMine && r.date >= format(calendarMonthStart, 'yyyy-MM-dd') && r.date <= format(calendarMonthEnd, 'yyyy-MM-dd');
   });
 
-  const presentCountForMonth = currentMonthHistory.filter(r => r.status === 'Present' || r.status === 'Weekly Off (Present)').length;
-  const absentCountForMonth = currentMonthHistory.filter(r => r.status === 'Absent').length;
-  const halfDayCountForMonth = currentMonthHistory.filter(r => r.status === 'Half Day').length;
+  const presentCountForMonth = personalMonthHistory.filter(r => r.status === 'Present' || r.status === 'Weekly Off (Present)').length;
+  const absentCountForMonth = personalMonthHistory.filter(r => r.status === 'Absent').length;
+  const halfDayCountForMonth = personalMonthHistory.filter(r => r.status === 'Half Day').length;
   const membersPresent = [...new Set(filteredHistory.filter(r => r.status !== 'Absent' && r.status !== 'Weekly Off').map(row => row.employeeId))].length;
 
   useEffect(() => {
@@ -359,7 +386,27 @@ export default function Attendance() {
         </div>
       </div>
 
-      {user.role !== 'admin' ? (
+      {/* HR Mode Switcher: My Attendance (sent to Admin) vs Employees Attendance */}
+      {isHrUser && (
+        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 max-w-md">
+          <button
+            type="button"
+            onClick={() => setHrView('mine')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrView === 'mine' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+          >
+            My Attendance (→ Admin)
+          </button>
+          <button
+            type="button"
+            onClick={() => setHrView('employees')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${hrView === 'employees' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+          >
+            Employees Attendance
+          </button>
+        </div>
+      )}
+
+      {showPersonalTerminal ? (
         <div className="flex flex-col items-center justify-center py-6 md:py-12 relative">
           
           {/* Animated Background Glow */}
@@ -469,7 +516,7 @@ export default function Attendance() {
           </div>
 
           {/* Employee Attendance Stats (Circles) */}
-          {(user.role !== 'admin' || filterEmployee) && (
+          {(showPersonalTerminal || filterEmployee) && (
             <div className="flex justify-center gap-8 mt-6 max-w-sm w-full mx-auto">
               {/* Present Circle */}
               <div className="flex flex-col items-center">
@@ -549,7 +596,7 @@ export default function Attendance() {
       )}
 
       {/* Admin Pending Issues */}
-      {hasAdminAccess(user) && pendingIssues.length > 0 && (
+      {isEmployeeManagementMode && pendingIssues.length > 0 && (
         <div className="mt-8">
           <h3 className="text-xl font-black text-slate-800 mb-4 flex items-center gap-2">
             <AlertCircle className="text-rose-500" /> Pending Attendance Issues
@@ -625,7 +672,7 @@ export default function Attendance() {
               <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
                 <CalendarIcon size={20} />
               </div>
-              <h3 className="text-lg font-black text-slate-800">Attendance Calendar {hasAdminAccess(user) && !filterEmployee && '(Company Aggregate)'}</h3>
+              <h3 className="text-lg font-black text-slate-800">Attendance Calendar {isEmployeeManagementMode && !filterEmployee && '(Employees Overview)'}</h3>
             </div>
             <div className="flex items-center gap-4">
               <button onClick={() => setCurrentCalendarDate(subMonths(currentCalendarDate, 1))} className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-600">
@@ -660,7 +707,7 @@ export default function Attendance() {
                 let cellStyle = {};
 
                 if (isCurrentMonth) {
-                  if (hasAdminAccess(user) && !filterEmployee) {
+                  if (isEmployeeManagementMode && !filterEmployee) {
                     // Aggregate View
                     const dayRecords = filteredHistory.filter(r => r.date === dateStr);
                     const presentCount = dayRecords.filter(r => r.status === 'Present' || r.status === 'Weekly Off (Present)').length;
@@ -748,7 +795,7 @@ export default function Attendance() {
             </div>
             
             <div className="flex flex-wrap items-center justify-center gap-6 mt-6 pt-6 border-t border-slate-100">
-              {hasAdminAccess(user) && !filterEmployee ? (
+              {isEmployeeManagementMode && !filterEmployee ? (
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-500"><div className="w-3 h-3 rounded bg-blue-100 border border-blue-300"></div> Total Daily Punches</div>
               ) : (
                 <>
@@ -765,7 +812,7 @@ export default function Attendance() {
 
       {/* History Table */}
       <div className="card overflow-hidden p-0 border border-slate-100 shadow-xl bg-white relative">
-        {hasAdminAccess(user) && (
+        {isEmployeeManagementMode && (
           <div className="px-4 md:px-8 py-6 border-b border-slate-100 bg-slate-50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
             <div className="w-full">
               <label className="flex text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 items-center gap-1"><Filter size={12}/> Filter by Day</label>
@@ -824,7 +871,7 @@ export default function Attendance() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className={`text-[16px] font-bold font-serif ${statusColor}`}>{row.status}</span>
-                      {hasAdminAccess(user) && row.employee?.name && (
+                      {isEmployeeManagementMode && row.employee?.name && (
                         <span className="text-[13px] font-black text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-100 shadow-sm">
                           {row.employee.name}
                         </span>

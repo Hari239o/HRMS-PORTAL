@@ -59,6 +59,14 @@ const Employees = () => {
 
   useEffect(() => {
     fetchData();
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('onboard') === 'true') {
+        setEditingId(null);
+        resetForm();
+        setShowModal(true);
+      }
+    }
     const interval = setInterval(fetchAttendanceData, 60000); // refresh attendance every minute
     return () => clearInterval(interval);
   }, []);

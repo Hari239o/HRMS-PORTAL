@@ -51,7 +51,8 @@ export default function MyTeamPage() {
   const [editTargetCount, setEditTargetCount] = useState('');
 
   useEffect(() => {
-    if (user && hasAdminAccess(user)) {
+    const viewParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('view') : null;
+    if (user && hasAdminAccess(user) && !(user.role === 'hr' && viewParam === 'mine')) {
       router.push('/teams');
     } else if (user) {
       fetchMyTeam();
@@ -129,6 +130,15 @@ export default function MyTeamPage() {
           </div>
           <h2 className="text-3xl font-black text-slate-800 mb-2">No Team Assigned</h2>
           <p className="text-slate-500 text-lg max-w-md">You are not currently part of any team. Please contact your administrator if this is a mistake.</p>
+          {user?.role === 'hr' && (
+            <button
+              type="button"
+              onClick={() => router.push('/teams')}
+              className="mt-6 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+            >
+              View All Company Teams →
+            </button>
+          )}
         </div>
       </div>
     );

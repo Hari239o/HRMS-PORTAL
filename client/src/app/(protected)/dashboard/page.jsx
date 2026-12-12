@@ -6,6 +6,7 @@ import api from '@/utils/api';
 import { useAuth } from '@/context/AuthContext';
 import {
   Users,
+  UserPlus,
   UserCheck,
   UserX,
   Calendar,
@@ -215,6 +216,7 @@ export default function Dashboard() {
   const [pendingCounts, setPendingCounts] = useState({ leaves: 0, approvals: 0, resignations: 0, problems: 0 });
   const [pendingLeavesList, setPendingLeavesList] = useState([]);
   const [processingLeaveId, setProcessingLeaveId] = useState(null);
+  const [hrTab, setHrTab] = useState('employees'); // 'employees' | 'personal'
   const [starDeclarationForm, setStarDeclarationForm] = useState({ employeeId: '', badge: 'week', theme: 'star' });
 
   // Shared State
@@ -442,6 +444,17 @@ export default function Dashboard() {
     );
   }
 
+  if (loading && !dashboardError) {
+    return (
+      <div className="space-y-4 pb-14 w-full max-w-lg mx-auto md:max-w-none animate-pulse">
+        <div className="h-14 rounded-2xl bg-slate-200/70 w-1/2" />
+        <div className="h-24 rounded-2xl bg-white border border-slate-200/80" />
+        <div className="h-16 rounded-2xl bg-white border border-slate-200/80" />
+        <div className="h-64 rounded-2xl bg-white border border-slate-200/80" />
+      </div>
+    );
+  }
+
   const isHR = user?.role === 'hr';
   const superAdmin = isSuperAdmin(user);
 
@@ -489,70 +502,82 @@ export default function Dashboard() {
     );
   }
 
-  // HR DASHBOARD (Executive Flat Monochrome + Brand Accent UI)
+  // HR DASHBOARD (Compact 2-Mode Executive Hub — Employees Desk & My Space -> Admin)
   if (isHR) {
-    const hrOperationsNav = [
-      { title: 'Employees', icon: Users, link: '/employees' },
-      { title: 'Recruitment', icon: Briefcase, link: '/recruitment' },
-      { title: 'Separation', icon: UserX, link: '/resignations' },
-      { title: 'Reports', icon: Building2, link: '/reports' },
-      { title: 'Documents', icon: FileText, link: '/documents' },
-      { title: 'Policies', icon: FileSpreadsheet, link: '/hr-policies' }
+    const isPunchedIn = Boolean(empStats.todayRecord?.checkIn);
+    const isShiftActive = isPunchedIn && !empStats.todayRecord?.checkOut;
+
+    const employeeDeskModules = [
+      { title: 'Employees Attendance', subtitle: 'Daily logs & muster', icon: CalendarDays, link: '/attendance?view=employees' },
+      { title: 'Employee Leaves', subtitle: `${pendingCounts.leaves} pending`, icon: Calendar, link: '/leaves?view=employees&tab=leaves' },
+      { title: 'Employee Issues', subtitle: `${pendingCounts.problems} open`, icon: Activity, link: '/leaves?view=employees&tab=problems' },
+      { title: 'Employee Separation', subtitle: `${pendingCounts.resignations} active`, icon: UserX, link: '/resignations?view=employees' },
+      { title: 'Employee Task Box', subtitle: 'Team targets', icon: ClipboardList, link: '/taskbox?view=employees' },
+      { title: 'Company Holidays', subtitle: 'Holiday calendar', icon: CalendarDays, link: '/holidays' },
+      { title: 'All Teams', subtitle: 'Teams & leaders', icon: Users, link: '/teams' },
+      { title: 'Employee Performance', subtitle: 'Targets & intakes', icon: TrendingUp, link: '/performance?view=employees' },
+      { title: 'Onboard New Employee', subtitle: 'Add & verify staff', icon: UserPlus, link: '/employees?onboard=true' },
+      { title: 'Employee Directory', subtitle: `${adminStats.totalEmployees} staff profiles`, icon: Briefcase, link: '/employees' },
+      { title: 'Payroll & Salary', subtitle: 'Payslips & releases', icon: Receipt, link: '/salary' },
+      { title: 'Reports & Export', subtitle: 'Monthly reports', icon: Building2, link: '/reports' }
     ];
 
-    const workspaceNav = [
-      { title: 'Attendance', icon: CalendarDays, link: '/attendance' },
-      { title: 'Leave', icon: Calendar, link: '/leaves' },
-      { title: 'Payroll', icon: Receipt, link: '/salary' },
-      { title: 'Performance', icon: TrendingUp, link: '/performance' },
-      { title: 'Task Box', icon: ClipboardList, link: '/taskbox' },
-      { title: 'Team', icon: Users, link: '/my-team' },
-      { title: 'Holidays', icon: CalendarDays, link: '/holidays' },
-      { title: 'Connect', icon: MessageSquare, link: '/chat' }
+    const myPersonalModules = [
+      { title: 'My Attendance', subtitle: isShiftActive ? 'Shift active now' : isPunchedIn ? 'Shift completed' : 'Punch in / out', icon: CalendarDays, link: '/attendance?view=mine' },
+      { title: 'My Leaves', subtitle: `${empStats.approvedLeaves} approved • ${empStats.pendingLeaves} pending`, icon: Calendar, link: '/leaves?view=mine&tab=leaves' },
+      { title: 'My Issues', subtitle: 'Helpdesk tickets', icon: Activity, link: '/leaves?view=mine&tab=problems' },
+      { title: 'My Separation', subtitle: 'Resignation status', icon: UserX, link: '/resignations?view=mine' },
+      { title: 'My Task Box', subtitle: 'Personal targets', icon: ClipboardList, link: '/taskbox?view=mine' },
+      { title: 'Holidays', subtitle: 'Company holidays', icon: CalendarDays, link: '/holidays' },
+      { title: 'My Team', subtitle: 'My reporting line', icon: Users, link: '/my-team?view=mine' },
+      { title: 'My Performance', subtitle: 'My targets & logs', icon: TrendingUp, link: '/performance?view=mine' },
+      { title: 'My Payslips', subtitle: 'Download salary slip', icon: Receipt, link: '/salary' },
+      { title: 'HR Documents', subtitle: 'My records', icon: FileText, link: '/documents' },
+      { title: 'HR Policies', subtitle: 'Company policy book', icon: FileSpreadsheet, link: '/hr-policies' },
+      { title: 'Connect', subtitle: 'Internal chat', icon: MessageSquare, link: '/chat' }
     ];
 
     const workforceMetrics = [
       { title: 'Present', value: adminStats.presentToday, list: adminStats.presentTodayList, icon: UserCheck },
       { title: 'Half Day', value: adminStats.halfDaysToday, list: adminStats.halfDaysTodayList, icon: Clock },
       { title: 'Absent', value: adminStats.absentToday, list: adminStats.absentTodayList, icon: UserX },
-      { title: 'On Leave', value: adminStats.leavesToday, list: adminStats.leavesTodayList, icon: Calendar }
+      { title: 'Leave', value: adminStats.leavesToday, list: adminStats.leavesTodayList, icon: Calendar }
     ];
 
-    const isPunchedIn = Boolean(empStats.todayRecord?.checkIn);
-    const isShiftActive = isPunchedIn && !empStats.todayRecord?.checkOut;
+    const totalPending = (pendingCounts.leaves || 0) + (pendingCounts.approvals || 0) + (pendingCounts.resignations || 0) + (pendingCounts.problems || 0);
 
     return (
       <div className="space-y-4 pb-14 w-full max-w-lg mx-auto md:max-w-none fade-in">
-        {/* Clean Executive Header */}
-        <div className="flex items-end justify-between gap-3 px-0.5">
-          <div>
+        {/* Top Header + Quick Onboard CTA */}
+        <div className="flex items-center justify-between gap-3 px-0.5">
+          <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
+              {new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
             </p>
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight mt-0.5">
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight truncate">
               HR Dashboard
             </h1>
           </div>
           <Link
-            href="/leaves"
-            className="text-xs font-semibold text-[#ff5a1f] hover:underline shrink-0 pb-1"
+            href="/employees?onboard=true"
+            className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors"
           >
-            Apply Leave →
+            <UserPlus size={14} /> Onboard
           </Link>
         </div>
 
-        {/* Unified Personal Shift + Attendance Strip (Flat Surface, Zero Gradient, Zero Pastel Boxes) */}
+        {/* Compact Live Shift + Single-Line Workforce Ribbon */}
         <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
-          <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                <Clock size={19} />
+              <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <Clock size={18} />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className={`w-2 h-2 rounded-full shrink-0 ${isShiftActive ? 'bg-[#ff5a1f]' : 'bg-slate-300'}`} />
-                  <span className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                    {isShiftActive ? 'Active Shift' : isPunchedIn ? 'Shift Completed' : 'Today’s Shift'}
+                  <span className="text-sm font-bold text-slate-900 truncate">
+                    {isShiftActive ? 'Shift Active' : isPunchedIn ? 'Shift Done' : 'Not Punched In'}
                   </span>
                   {empStats.todayRecord?.status && (
                     <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 shrink-0">
@@ -560,207 +585,220 @@ export default function Dashboard() {
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 font-medium tabular-nums truncate mt-0.5">
+                <p className="text-xs text-slate-500 tabular-nums truncate mt-0.5">
                   {isPunchedIn
-                    ? `In ${new Date(empStats.todayRecord.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${empStats.todayRecord.checkOut ? ` • Out ${new Date(empStats.todayRecord.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''} • ${formatShiftDuration(empStats.todayRecord.checkIn, empStats.todayRecord.checkOut, nowTick)}`
-                    : 'Not punched in yet today'}
+                    ? `${new Date(empStats.todayRecord.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • ${formatShiftDuration(empStats.todayRecord.checkIn, empStats.todayRecord.checkOut, nowTick)} • Month: ${empStats.presentDays}P / ${empStats.halfDays}H / ${empStats.absentDays}A`
+                    : `Month: ${empStats.presentDays}P • ${empStats.halfDays}H • ${empStats.absentDays}A • ${empStats.approvedLeaves}L`}
                 </p>
               </div>
             </div>
-
             <Link
-              href="/attendance"
-              className="px-4 py-2.5 rounded-xl bg-[#ff5a1f] hover:bg-[#e54e17] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors active:scale-[0.98]"
+              href="/attendance?view=mine"
+              className="px-3.5 py-2 rounded-xl bg-[#ff5a1f] hover:bg-[#e54e17] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
             >
-              {isShiftActive ? 'Punch Out' : 'Punch In'} <ArrowUpRight size={14} />
+              {isShiftActive ? 'Punch Out' : 'Punch In'} <ArrowUpRight size={13} />
             </Link>
           </div>
 
-          <div className="border-t border-slate-100 bg-slate-50/40 px-4 py-3 sm:px-5">
-            <div className="grid grid-cols-4 divide-x divide-slate-200/80 text-center">
-              <div className="px-1">
-                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.presentDays}</p>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Present</p>
-              </div>
-              <div className="px-1">
-                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.halfDays}</p>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Half</p>
-              </div>
-              <div className="px-1">
-                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.absentDays}</p>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Absent</p>
-              </div>
-              <div className="px-1">
-                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">{empStats.approvedLeaves}</p>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Leaves</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Workforce Overview Strip (Single Unified Flat Card) */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
-          <div className="px-4 py-3 sm:px-5 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Workforce Today</h2>
-            <Link href="/employees" className="text-xs font-semibold text-slate-700 hover:text-[#ff5a1f] tabular-nums">
-              {adminStats.totalEmployees} Total Staff →
+          <div className="border-t border-slate-100 bg-slate-50/50 grid grid-cols-5 gap-px bg-slate-100">
+            <Link href="/employees" className="bg-white py-2.5 px-1 text-center hover:bg-slate-50 transition-colors">
+              <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums">{adminStats.totalEmployees}</p>
+              <p className="text-[10px] font-medium text-slate-400">Staff</p>
             </Link>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-slate-100">
             {workforceMetrics.map(item => (
               <button
                 key={item.title}
                 type="button"
                 onClick={() => setStatModal({ title: `${item.title} Today`, list: item.list, icon: item.icon })}
-                className="bg-white p-4 text-left hover:bg-slate-50 transition-colors flex items-center justify-between gap-2 group"
+                className="bg-white py-2.5 px-1 text-center hover:bg-slate-50 transition-colors"
               >
-                <div>
-                  <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">{item.value}</p>
-                  <p className="text-xs font-medium text-slate-500 mt-0.5">{item.title}</p>
-                </div>
-                <ChevronRight size={15} className="text-slate-300 group-hover:text-[#ff5a1f] transition-colors shrink-0" />
+                <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums">{item.value}</p>
+                <p className="text-[10px] font-medium text-slate-400">{item.title}</p>
               </button>
             ))}
           </div>
         </div>
 
-        {/* HR Requests Queue + Department Presence */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <h3 className="text-sm font-bold text-slate-900">Pending HR Requests</h3>
-              <div className="flex flex-wrap gap-1.5">
-                <Link href="/leaves" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
-                  {pendingCounts.leaves} Leaves
-                </Link>
-                <Link href="/approvals" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
-                  {pendingCounts.approvals} Approvals
-                </Link>
-                <Link href="/resignations" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
-                  {pendingCounts.resignations} Separations
-                </Link>
-                <Link href="/leaves" className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-[11px] font-semibold tabular-nums">
-                  {pendingCounts.problems} Issues
-                </Link>
-              </div>
-            </div>
+        {/* Clean Segmented Mode Switch: Employees Management vs My Personal Records */}
+        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => setHrTab('employees')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              hrTab === 'employees'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <span>Employees &amp; HR Desk</span>
+            {totalPending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#ff5a1f]/10 text-[#ff5a1f] tabular-nums">
+                {totalPending}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setHrTab('personal')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              hrTab === 'personal'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <span>My Space (→ Admin)</span>
+          </button>
+        </div>
 
-            {pendingLeavesList.length > 0 ? (
-              <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
-                {pendingLeavesList.map(leave => (
-                  <div key={leave.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-white hover:bg-slate-50/50 transition-colors">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-sm text-slate-900">{leave.employeeName}</span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600">{leave.department}</span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold border border-slate-200 text-slate-600">{leave.type}</span>
+        {hrTab === 'employees' ? (
+          <div className="space-y-4">
+            {/* Compact Employee Modules Grid (Clean 2-Col Borderless Matrix) */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Manage Employees</h2>
+                <span className="text-[11px] font-medium text-slate-400">HR + Admin Access</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-slate-100">
+                {employeeDeskModules.map(item => (
+                  <Link
+                    key={item.title}
+                    href={item.link}
+                    className="bg-white px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 group-hover:bg-[#ff5a1f]/10 group-hover:text-[#ff5a1f] flex items-center justify-center shrink-0 transition-colors">
+                        <item.icon size={16} />
                       </div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {leave.fromDate} to {leave.toDate} {leave.reason ? `• ${leave.reason}` : ''}
-                      </p>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">{item.title}</p>
+                        <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-                      <button
-                        disabled={processingLeaveId === leave.id}
-                        onClick={() => handleQuickLeaveAction(leave.id, 'Approved')}
-                        className="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
-                      >
-                        <Check size={13} /> Approve
-                      </button>
-                      <button
-                        disabled={processingLeaveId === leave.id}
-                        onClick={() => handleQuickLeaveAction(leave.id, 'Rejected')}
-                        className="px-3.5 py-2 sm:py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
-                      >
-                        <X size={13} /> Reject
-                      </button>
-                    </div>
-                  </div>
+                    <ChevronRight size={14} className="text-slate-300 group-hover:text-[#ff5a1f] shrink-0" />
+                  </Link>
                 ))}
               </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-                <p className="text-xs font-medium text-slate-500">All clear — no pending leave requests.</p>
-              </div>
-            )}
-          </div>
+            </div>
 
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 mb-3.5">Department Presence</h3>
-              <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
-                {departmentBreakdown.length > 0 ? departmentBreakdown.map(dept => {
-                  const active = dept.presentToday + dept.halfDaysToday;
-                  const pct = dept.total > 0 ? Math.round((active / dept.total) * 100) : 0;
-                  return (
-                    <div key={dept.department} className="space-y-1.5">
-                      <div className="flex justify-between text-xs font-semibold">
-                        <span className="text-slate-700 truncate">{dept.department}</span>
-                        <span className="text-slate-500 tabular-nums">{active}/{dept.total} ({pct}%)</span>
+            {/* Actionable Requests & Department Presence */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Employee Requests Queue</h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Link href="/leaves?view=employees&tab=leaves" className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold tabular-nums">
+                      {pendingCounts.leaves} Leaves
+                    </Link>
+                    <Link href="/attendance?view=employees" className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold tabular-nums">
+                      {pendingCounts.approvals} Attendance
+                    </Link>
+                    <Link href="/leaves?view=employees&tab=problems" className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold tabular-nums">
+                      {pendingCounts.problems} Issues
+                    </Link>
+                  </div>
+                </div>
+
+                {pendingLeavesList.length > 0 ? (
+                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+                    {pendingLeavesList.map(leave => (
+                      <div key={leave.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-white">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-xs sm:text-sm text-slate-900">{leave.employeeName}</span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">{leave.department}</span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-slate-200 text-slate-600">{leave.type}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {leave.fromDate} → {leave.toDate}
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
+                          <button
+                            disabled={processingLeaveId === leave.id}
+                            onClick={() => handleQuickLeaveAction(leave.id, 'Approved')}
+                            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                          >
+                            <Check size={12} /> Approve
+                          </button>
+                          <button
+                            disabled={processingLeaveId === leave.id}
+                            onClick={() => handleQuickLeaveAction(leave.id, 'Rejected')}
+                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                          >
+                            <X size={12} /> Reject
+                          </button>
+                        </div>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                        <div className="h-full rounded-full bg-[#ff5a1f]" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                }) : (
-                  <p className="text-xs text-slate-400 text-center py-6">No department records.</p>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="py-3 px-3.5 rounded-xl bg-slate-50 flex items-center justify-between text-xs text-slate-500">
+                    <span>No pending employee leave requests right now.</span>
+                    <Link href="/leaves?view=employees" className="font-semibold text-[#ff5a1f] hover:underline shrink-0">Open Leaves →</Link>
+                  </div>
                 )}
               </div>
-            </div>
 
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
-              <Link href="/employees" className="text-[#ff5a1f] hover:underline">Employee Directory</Link>
-              <Link href="/reports" className="text-slate-600 hover:text-slate-900">View Reports</Link>
+              <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-4 flex flex-col justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Department Presence</h3>
+                  <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
+                    {departmentBreakdown.length > 0 ? departmentBreakdown.map(dept => {
+                      const active = dept.presentToday + dept.halfDaysToday;
+                      const pct = dept.total > 0 ? Math.round((active / dept.total) * 100) : 0;
+                      return (
+                        <div key={dept.department} className="space-y-1">
+                          <div className="flex justify-between text-xs font-semibold">
+                            <span className="text-slate-800 truncate">{dept.department}</span>
+                            <span className="text-slate-500 tabular-nums">{active}/{dept.total} ({pct}%)</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full rounded-full bg-[#ff5a1f]" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    }) : (
+                      <p className="text-xs text-slate-400 py-3">No department records.</p>
+                    )}
+                  </div>
+                </div>
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
+                  <Link href="/employees" className="text-[#ff5a1f] hover:underline">All Employees →</Link>
+                  <Link href="/reports" className="text-slate-600 hover:text-slate-900">Reports</Link>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-
-        {/* Grouped Navigation Panels (Clean Hairline List — Zero Multi-Color Boxes) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">HR Management</h3>
-            </div>
-            <div className="grid grid-cols-2 gap-px bg-slate-100">
-              {hrOperationsNav.map(item => (
-                <Link
-                  key={item.title}
-                  href={item.link}
-                  className="bg-white px-3.5 py-3.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors group"
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <item.icon size={16} className="text-slate-500 group-hover:text-[#ff5a1f] transition-colors shrink-0" />
-                    <span className="text-xs sm:text-sm font-semibold text-slate-800 truncate">{item.title}</span>
-                  </span>
-                  <ChevronRight size={14} className="text-slate-300 group-hover:text-slate-500 shrink-0" />
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Self-Service &amp; Tools</h3>
-            </div>
-            <div className="grid grid-cols-2 gap-px bg-slate-100">
-              {workspaceNav.map(item => (
-                <Link
-                  key={item.title}
-                  href={item.link}
-                  className="bg-white px-3.5 py-3.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors group"
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <item.icon size={16} className="text-slate-500 group-hover:text-[#ff5a1f] transition-colors shrink-0" />
-                    <span className="text-xs sm:text-sm font-semibold text-slate-800 truncate">{item.title}</span>
-                  </span>
-                  <ChevronRight size={14} className="text-slate-300 group-hover:text-slate-500 shrink-0" />
-                </Link>
-              ))}
+        ) : (
+          <div className="space-y-3">
+            <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">My Self-Service Workspace</h2>
+                <span className="text-[11px] font-semibold text-[#ff5a1f]">HR attendance &amp; requests go to Admin only</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-slate-100">
+                {myPersonalModules.map(item => (
+                  <Link
+                    key={item.title}
+                    href={item.link}
+                    className="bg-white px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 group-hover:bg-[#ff5a1f]/10 group-hover:text-[#ff5a1f] flex items-center justify-center shrink-0 transition-colors">
+                        <item.icon size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">{item.title}</p>
+                        <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
+                      </div>
+                    </div>
+                    <ChevronRight size={14} className="text-slate-300 group-hover:text-[#ff5a1f] shrink-0" />
+                  </Link>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Wall of Fame */}
         <WallOfFameCard starPerformers={starPerformers} user={user} onToggleReaction={toggleReaction} />

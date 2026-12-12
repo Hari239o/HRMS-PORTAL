@@ -15,6 +15,17 @@ const Leaves = () => {
   
   // Tabs: 'leaves' | 'problems'
   const [activeTab, setActiveTab] = useState('leaves');
+  const [viewScope, setViewScope] = useState('all'); // 'all' | 'mine' | 'employees'
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      const viewParam = params.get('view');
+      if (tabParam === 'leaves' || tabParam === 'problems') setActiveTab(tabParam);
+      if (viewParam === 'mine' || viewParam === 'employees') setViewScope(viewParam);
+    }
+  }, []);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -146,22 +157,28 @@ const Leaves = () => {
 
   // Filtering Logic
   const filteredLeaves = leaves.filter(leave => {
+    const matchesScope = viewScope === 'all'
+      || (viewScope === 'mine' && leave.employeeId === user?.id)
+      || (viewScope === 'employees' && leave.employeeId !== user?.id && leave.employee?.role !== 'hr' && leave.employee?.role !== 'admin');
     const matchesSearch = leave.type?.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           leave.reason?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           leave.employee?.name?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = statusFilter === 'All' || leave.status === statusFilter || 
                           (statusFilter === 'Approved/Resolved' && leave.status === 'Approved');
-    return matchesSearch && matchesStatus;
+    return matchesScope && matchesSearch && matchesStatus;
   });
 
   const filteredProblems = problems.filter(problem => {
+    const matchesScope = viewScope === 'all'
+      || (viewScope === 'mine' && problem.employeeId === user?.id)
+      || (viewScope === 'employees' && problem.employeeId !== user?.id && problem.employee?.role !== 'hr' && problem.employee?.role !== 'admin');
     const matchesSearch = problem.title?.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           problem.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           problem.category?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           problem.employee?.name?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = statusFilter === 'All' || problem.status === statusFilter || 
                           (statusFilter === 'Approved/Resolved' && problem.status === 'Resolved');
-    return matchesSearch && matchesStatus;
+    return matchesScope && matchesSearch && matchesStatus;
   });
 
   // Admin Quick Stats
@@ -250,6 +267,25 @@ const Leaves = () => {
           <button className="w-full sm:w-auto bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:text-[#eb4917] hover:border-[#eb4917] px-6 py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-3 shadow-lg transition-all duration-300 hover:shadow-xl">
             <Download size={18} /> Export Records
           </button>
+        </div>
+      )}
+
+      {user?.role === 'hr' && (
+        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-3 gap-1 max-w-md relative z-10">
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'employees', label: 'Employees' },
+            { id: 'mine', label: 'My Requests (→ Admin)' }
+          ].map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setViewScope(opt.id)}
+              className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${viewScope === opt.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       )}
 

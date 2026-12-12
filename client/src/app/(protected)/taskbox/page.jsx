@@ -28,6 +28,14 @@ export default function TaskBoxPage() {
 
   // Employee state
   const [myTask, setMyTask] = useState(null);
+  const [hrTaskView, setHrTaskView] = useState('employees'); // 'employees' | 'mine'
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const viewParam = new URLSearchParams(window.location.search).get('view');
+      if (viewParam === 'mine' || viewParam === 'employees') setHrTaskView(viewParam);
+    }
+  }, []);
 
   useEffect(() => {
     fetchData();
@@ -37,7 +45,14 @@ export default function TaskBoxPage() {
     if (!user) return;
     setLoading(true);
     try {
-      if (hasAdminAccess(user)) {
+      if (user.role === 'hr') {
+        const [teamRes, myRes] = await Promise.all([
+          api.get('/api/teams'),
+          api.get(`/api/tasks/performance?month=${new Date().toISOString().slice(0, 7)}`)
+        ]);
+        setTeams(teamRes.data);
+        setMyTask(myRes.data?.target || null);
+      } else if (hasAdminAccess(user)) {
         const teamRes = await api.get('/api/teams');
         setTeams(teamRes.data);
       } else {
@@ -96,9 +111,19 @@ export default function TaskBoxPage() {
 
   if (loading) return <div className="p-8 text-center">Loading...</div>;
 
-  if (hasAdminAccess(user)) {
+  if (hasAdminAccess(user) && !(user?.role === 'hr' && hrTaskView === 'mine')) {
     return (
       <div className="max-w-4xl mx-auto space-y-6">
+        {user?.role === 'hr' && (
+          <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 max-w-sm">
+            <button type="button" onClick={() => setHrTaskView('employees')} className="py-2 px-3 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm">
+              Employee Task Box
+            </button>
+            <button type="button" onClick={() => setHrTaskView('mine')} className="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900">
+              My Task Box
+            </button>
+          </div>
+        )}
         <div className="flex items-center gap-3 mb-6">
           <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center">
             <Target size={24} />
@@ -463,9 +488,19 @@ export default function TaskBoxPage() {
     return <ApprovalsPage />;
   }
 
-  // Employee View
+  // Employee View (also shown when HR switches to My Task Box)
   return (
     <div className="max-w-2xl mx-auto space-y-6">
+      {user?.role === 'hr' && (
+        <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 max-w-sm">
+          <button type="button" onClick={() => setHrTaskView('employees')} className="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900">
+            Employee Task Box
+          </button>
+          <button type="button" onClick={() => setHrTaskView('mine')} className="py-2 px-3 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm">
+            My Task Box
+          </button>
+        </div>
+      )}
       <div className="flex items-center gap-3 mb-6">
         <div className="w-12 h-12 bg-orange-100 text-[#ff5a1f] rounded-xl flex items-center justify-center">
           <Target size={24} />

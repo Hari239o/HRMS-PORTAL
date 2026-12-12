@@ -16,6 +16,14 @@ const Resignations = () => {
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [viewScope, setViewScope] = useState('all');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const viewParam = new URLSearchParams(window.location.search).get('view');
+      if (viewParam === 'mine' || viewParam === 'employees') setViewScope(viewParam);
+    }
+  }, []);
 
   // Resignations State
   const [resignations, setResignations] = useState([]);
@@ -126,11 +134,14 @@ const Resignations = () => {
   };
 
   const filteredResignations = resignations.filter(r => {
+    const matchesScope = viewScope === 'all'
+      || (viewScope === 'mine' && r.employeeId === user?.id)
+      || (viewScope === 'employees' && r.employeeId !== user?.id && r.employeeRole !== 'hr' && r.employeeRole !== 'admin');
     const matchesSearch = 
       (r.reason && r.reason.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (r.employeeName && r.employeeName.toLowerCase().includes(searchQuery.toLowerCase()));
     const matchesStatus = statusFilter === 'All' || r.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    return matchesScope && matchesSearch && matchesStatus;
   });
 
   const totalResigned = resignations.filter(r => r.status === 'Offboarded').length;
@@ -180,7 +191,26 @@ const Resignations = () => {
 
         {/* Admin Metrics Dashboard */}
         {hasAdminAccess(user) && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="space-y-4">
+            {user?.role === 'hr' && (
+              <div className="bg-slate-200/70 p-1 rounded-xl grid grid-cols-3 gap-1 max-w-md">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'employees', label: 'Employees' },
+                  { id: 'mine', label: 'My Separation (→ Admin)' }
+                ].map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setViewScope(opt.id)}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${viewScope === opt.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex items-center gap-6">
               <div className="w-14 h-14 rounded-full bg-amber-50 flex items-center justify-center text-amber-500">
                 <Clock size={24} />
@@ -210,6 +240,7 @@ const Resignations = () => {
                 <h3 className="text-3xl font-black text-slate-800">{totalResigned}</h3>
               </div>
             </div>
+          </div>
           </div>
         )}
 
@@ -301,7 +332,7 @@ const Resignations = () => {
                         {getStatusBadge(item.status)}
                       </td>
                       <td className="px-6 py-4 text-right">
-                        {hasAdminAccess(user) ? (
+                        {(isSuperAdmin(user) || (hasAdminAccess(user) && item.employeeId !== user?.id && item.employeeRole !== 'hr' && item.employeeRole !== 'admin')) ? (
                           <button
                             onClick={() => {
                               setSelectedResignation(item);
