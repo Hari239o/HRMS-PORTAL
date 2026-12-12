@@ -766,7 +766,7 @@ export default function Dashboard() {
         <WallOfFameCard starPerformers={starPerformers} user={user} onToggleReaction={toggleReaction} />
 
         {statModal && (
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-50/90 z-[9999] flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl w-full max-w-md border border-slate-200 shadow-2xl overflow-hidden">
               <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100">
                 <div className="flex items-center gap-3">
@@ -1042,7 +1042,7 @@ export default function Dashboard() {
       </div>
 
       {statModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-50/90 z-[9999] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
             <div className="flex items-center justify-between p-6 border-b border-slate-100 bg-slate-50/50">
               <div className="flex items-center gap-3">

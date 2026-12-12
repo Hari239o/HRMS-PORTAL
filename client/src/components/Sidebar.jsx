@@ -85,7 +85,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
       {/* Mobile Backdrop */}
       {isOpen && (
         <div 
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 md:hidden"
+          className="fixed inset-0 bg-slate-50/90 z-40 md:hidden"
           onClick={() => setIsOpen(false)}
         />
       )}
