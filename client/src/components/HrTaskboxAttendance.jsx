@@ -1,98 +1,125 @@
-"use client";
+'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import api from '@/utils/api';
-import toast from 'react-hot-toast';
-import { isSuperAdmin } from '@/utils/rbac';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  ChevronLeft,
+  ArrowLeft,
+  Calendar,
+  Check,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Download,
   FileSpreadsheet,
   Lock,
-  Check,
-  Clock,
-  Calendar as CalendarIcon,
   Search,
-  UserCheck,
-  ArrowLeft
+  AlertTriangle,
 } from 'lucide-react';
-import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth } from 'date-fns';
+import api from '@/utils/api';
+import { isSuperAdmin } from '@/utils/rbac';
 
-function formatShortTime(iso) {
-  if (!iso) return '--:--';
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
-function formatDurationLabel(mins) {
-  if (!mins || mins <= 0) return '0h 00m';
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${h}h ${String(m).padStart(2, '0')}m`;
-}
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function getStatusBadgeClass(status) {
-  switch (status) {
-    case 'Present':
-    case 'Weekly Off (Present)':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'Half Day':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
-    case 'Absent':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    case 'On Leave':
-      return 'bg-purple-50 text-purple-700 border-purple-200';
-    case 'Holiday':
-      return 'bg-orange-50 text-[#ff5a1f] border-orange-200';
-    default:
-      return 'bg-slate-100 text-slate-600 border-slate-200';
+const getStatusBadgeClass = (status) => {
+  if (status === 'Present') {
+    return 'bg-emerald-50 text-emerald-700 border-emerald-200';
   }
-}
+  if (status === 'Half Day') {
+    return 'bg-amber-50 text-amber-700 border-amber-200';
+  }
+  if (status === 'Absent') {
+    return 'bg-rose-50 text-rose-700 border-rose-200';
+  }
+  if (status === 'Leave') {
+    return 'bg-blue-50 text-blue-700 border-blue-200';
+  }
+  if (status === 'Holiday') {
+    return 'bg-purple-50 text-purple-700 border-purple-200';
+  }
+  return 'bg-slate-100 text-slate-500 border-slate-200';
+};
+
+const formatTime = (iso) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+};
+
+const formatHours = (mins) => {
+  if (!mins || mins <= 0) return '0h 0m';
+  const h = Math.floor(mins / 60);
+  const m = Math.round(mins % 60);
+  return `${h}h ${m}m`;
+};
+
+const formatDateStr = (year, month, day) =>
+  `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
 export default function HrTaskboxAttendance({ user }) {
   const adminUser = isSuperAdmin(user);
-  const todayIst = new Date().toLocaleDateString('en-CA');
 
-  const [selectedMonth, setSelectedMonth] = useState(todayIst.slice(0, 7)); // YYYY-MM
-  const [selectedDate, setSelectedDate] = useState(todayIst);
-  const [searchQuery, setSearchQuery] = useState('');
+  const now = new Date();
+  const [monthNum, setMonthNum] = useState(now.getMonth() + 1);
+  const [yearNum, setYearNum] = useState(now.getFullYear());
+  const [selectedDate, setSelectedDate] = useState(now.toISOString().split('T')[0]);
 
-  const [rosterData, setRosterData] = useState({
-    daysInMonth: 30,
-    today: todayIst,
-    employees: [],
-    records: [],
-    holidays: [],
-    approvedLeaves: []
-  });
   const [loading, setLoading] = useState(true);
-  const [submittingKey, setSubmittingKey] = useState(null);
-  const [exporting, setExporting] = useState(null);
-
-  // Selected employee opens Monthly Calendar + Date-wise Timeline View
+  const [rosterData, setRosterData] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'pending' | 'mismatch'
   const [selectedEmployee, setSelectedEmployee] = useState(null);
-  const [calendarDayFilter, setCalendarDayFilter] = useState('');
+  const [focusedMonthDate, setFocusedMonthDate] = useState(null);
+  const [showAllMonthDays, setShowAllMonthDays] = useState(false);
 
-  const pillRefs = useRef({});
-
-  const [yearStr, monthStr] = selectedMonth.split('-');
-  const yearNum = Number(yearStr);
-  const monthNum = Number(monthStr);
+  const [markingKey, setMarkingKey] = useState(null);
+  const [exportingType, setExportingType] = useState(null);
+  const [feedback, setFeedback] = useState(null);
 
   const fetchRoster = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
-      const res = await api.get(`/api/reports/taskbox-attendance?month=${monthNum}&year=${yearNum}`);
+      const res = await api.get(
+        `/reports/taskbox-attendance?month=${monthNum}&year=${yearNum}`
+      );
       setRosterData(res.data);
-      // Adjust selectedDate if month changed and selectedDate is outside month
-      if (!selectedDate.startsWith(selectedMonth)) {
-        const defaultDay = res.data.today && res.data.today.startsWith(selectedMonth)
-          ? res.data.today
-          : `${selectedMonth}-01`;
-        setSelectedDate(defaultDay);
+
+      if (res.data?.today) {
+        const todayMonth = Number(res.data.today.slice(5, 7));
+        const todayYear = Number(res.data.today.slice(0, 4));
+        if (todayMonth === monthNum && todayYear === yearNum) {
+          setSelectedDate((prev) =>
+            prev.startsWith(`${yearNum}-${String(monthNum).padStart(2, '0')}`)
+              ? prev
+              : res.data.today
+          );
+        } else {
+          setSelectedDate(formatDateStr(yearNum, monthNum, 1));
+        }
       }
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to load Task Box attendance');
+      setFeedback({
+        type: 'error',
+        text: err.response?.data?.message || 'Failed to load staff attendance.',
+      });
     } finally {
       setLoading(false);
     }
@@ -100,382 +127,916 @@ export default function HrTaskboxAttendance({ user }) {
 
   useEffect(() => {
     fetchRoster();
-  }, [selectedMonth]);
+  }, [monthNum, yearNum]);
 
   useEffect(() => {
-    const el = pillRefs.current[selectedDate];
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (selectedEmployee) {
+      const prefix = `${yearNum}-${String(monthNum).padStart(2, '0')}`;
+      setFocusedMonthDate(
+        selectedDate.startsWith(prefix)
+          ? selectedDate
+          : formatDateStr(yearNum, monthNum, 1)
+      );
     }
-  }, [selectedDate, loading]);
+  }, [selectedEmployee, monthNum, yearNum]);
+
+  const showNotice = (type, text) => {
+    setFeedback({ type, text });
+    setTimeout(() => setFeedback(null), 4000);
+  };
+
+  const handleMonthChange = (newMonth) => {
+    const m = Number(newMonth);
+    setMonthNum(m);
+    const todayPrefix = `${yearNum}-${String(m).padStart(2, '0')}`;
+    const todayStr = new Date().toISOString().split('T')[0];
+    setSelectedDate(
+      todayStr.startsWith(todayPrefix) ? todayStr : formatDateStr(yearNum, m, 1)
+    );
+  };
 
   const handleMarkAttendance = async (employeeId, dateStr, status) => {
-    const key = `${employeeId}_${dateStr}`;
+    const key = `${employeeId}-${dateStr}`;
+    setMarkingKey(key);
     try {
-      setSubmittingKey(key);
-      await api.post('/api/attendance/manual', { employeeId, date: dateStr, status });
-      toast.success(adminUser ? `Updated to ${status}` : `Marked ${status} & locked`);
+      const res = await api.post('/attendance/manual', {
+        employeeId,
+        date: dateStr,
+        status,
+      });
+      showNotice('success', res.data?.message || `Marked as ${status}`);
       await fetchRoster();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Unable to update attendance');
+      showNotice(
+        'error',
+        err.response?.data?.message || 'Could not update attendance.'
+      );
     } finally {
-      setSubmittingKey(null);
+      setMarkingKey(null);
     }
   };
 
-  const handleExport = async (formatType, empId = null) => {
+  const handleExport = async (formatType, employeeId = null) => {
+    const expKey = `${formatType}-${employeeId || 'all'}`;
+    setExportingType(expKey);
     try {
-      setExporting(`${formatType}_${empId || 'all'}`);
       const params = new URLSearchParams({
         month: String(monthNum),
         year: String(yearNum),
-        format: formatType
+        format: formatType,
       });
-      if (empId) params.set('employeeId', empId);
-
-      const response = await api.get(`/api/reports/export?${params.toString()}`, {
-        responseType: 'blob'
+      if (employeeId) {
+        params.append('employeeId', String(employeeId));
+      }
+      const res = await api.get(`/reports/export?${params.toString()}`, {
+        responseType: 'blob',
       });
-
-      const ext = formatType === 'pdf' ? 'pdf' : 'xlsx';
-      const empName = selectedEmployee ? selectedEmployee.name.replace(/[^a-zA-Z0-9_-]/g, '_') : 'Employees';
-      const fileName = `${empName}_Attendance_${selectedMonth}.${ext}`;
-      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const ext = formatType === 'excel' ? 'xlsx' : 'pdf';
+      const empTag = employeeId
+        ? `_${
+            selectedEmployee?.employeeId ||
+            selectedEmployee?.name?.replace(/\s+/g, '_') ||
+            employeeId
+          }`
+        : '_All_Staff';
+      const filename = `Geonixa_Attendance_${MONTH_NAMES[monthNum - 1]}_${yearNum}${empTag}.${ext}`;
+      const blobUrl = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', fileName);
+      link.href = blobUrl;
+      link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success(`Exported ${formatType.toUpperCase()} successfully`);
+      window.URL.revokeObjectURL(blobUrl);
+      showNotice('success', `${formatType.toUpperCase()} downloaded.`);
     } catch (err) {
-      toast.error(err.response?.data?.error || `Failed to export ${formatType.toUpperCase()}`);
+      showNotice('error', `Failed to export ${formatType.toUpperCase()}.`);
     } finally {
-      setExporting(null);
+      setExportingType(null);
     }
   };
 
-  // Build month days array
-  const monthDays = [];
-  for (let d = 1; d <= (rosterData.daysInMonth || 30); d++) {
-    const dt = new Date(yearNum, monthNum - 1, d);
-    const dateStr = `${selectedMonth}-${String(d).padStart(2, '0')}`;
-    monthDays.push({
-      dayNum: d,
-      dateStr,
-      weekdayShort: dt.toLocaleDateString('en-US', { weekday: 'short' })
+  const recordMap = useMemo(() => {
+    const map = {};
+    (rosterData?.records || []).forEach((r) => {
+      map[`${r.employeeId}_${r.date}`] = r;
     });
-  }
+    return map;
+  }, [rosterData]);
 
-  const holidayMap = new Map((rosterData.holidays || []).map(h => [h.date, h]));
-
-  const getRecordFor = (employeeId, dateStr) => {
-    return (rosterData.records || []).find(r => r.employeeId === employeeId && r.date === dateStr) || null;
-  };
-
-  const getLeaveFor = (employeeId, dateStr) => {
-    return (rosterData.approvedLeaves || []).find(
-      l => l.employeeId === employeeId && dateStr >= l.fromDate && dateStr <= l.toDate
-    ) || null;
-  };
-
-  const filteredEmployees = (rosterData.employees || []).filter(emp => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      emp.name?.toLowerCase().includes(q) ||
-      emp.department?.toLowerCase().includes(q) ||
-      emp.empId?.toLowerCase().includes(q)
-    );
-  });
-
-  // Stats for active date in Daily Roster (App vs HR Manual cross-check)
-  let dayAppPunched = 0, dayHrMarked = 0, dayHrPending = 0, dayMismatch = 0;
-  filteredEmployees.forEach(emp => {
-    const rec = getRecordFor(emp.id, selectedDate);
-    if (rec?.hasPunchIn) dayAppPunched++;
-    if (rec?.hrStatus) dayHrMarked++;
-    else dayHrPending++;
-    if (rec?.isMismatch) dayMismatch++;
-  });
-
-  // ======================== SELECTED EMPLOYEE MONTHLY CALENDAR VIEW ========================
-  if (selectedEmployee) {
-    const emp = rosterData.employees.find(e => e.id === selectedEmployee.id) || selectedEmployee;
-    const monthStart = startOfMonth(new Date(yearNum, monthNum - 1, 1));
-    const monthEnd = endOfMonth(monthStart);
-    const calGridDays = eachDayOfInterval({
-      start: startOfWeek(monthStart),
-      end: endOfWeek(monthEnd)
+  const holidayMap = useMemo(() => {
+    const map = {};
+    (rosterData?.holidays || []).forEach((h) => {
+      map[h.date] = h.name;
     });
+    return map;
+  }, [rosterData]);
 
-    let appPresent = 0, appHalf = 0, hrCount = 0, mismatchCount = 0, empTotalMins = 0;
-    const empDayRows = monthDays.map(md => {
-      const rec = getRecordFor(emp.id, md.dateStr);
-      const holiday = holidayMap.get(md.dateStr);
-      const leave = getLeaveFor(emp.id, md.dateStr);
-      const appStatus = rec
-        ? rec.employeeStatus
-        : holiday
-          ? 'Holiday'
-          : leave
-            ? 'On Leave'
-            : md.weekdayShort === 'Sun'
-              ? 'Sunday'
-              : 'Not Punched';
-      const hrStatus = rec?.hrStatus || null;
-
-      if (rec) {
-        if (rec.hasPunchIn) {
-          if (rec.employeeStatus === 'Present' || rec.employeeStatus === 'Weekly Off (Present)') appPresent++;
-          else if (rec.employeeStatus === 'Half Day') appHalf++;
-        }
-        if (rec.hrStatus) hrCount++;
-        if (rec.isMismatch) mismatchCount++;
-        empTotalMins += rec.durationMinutes || 0;
+  const leaveMap = useMemo(() => {
+    const map = {};
+    (rosterData?.approvedLeaves || []).forEach((l) => {
+      let curr = new Date(`${l.startDate}T00:00:00Z`);
+      const end = new Date(`${l.endDate}T00:00:00Z`);
+      while (curr <= end) {
+        map[`${l.employeeId}_${curr.toISOString().split('T')[0]}`] = l.type;
+        curr.setUTCDate(curr.getUTCDate() + 1);
       }
-
-      return { ...md, rec, holiday, leave, appStatus, hrStatus };
     });
+    return map;
+  }, [rosterData]);
 
-    const displayedRows = calendarDayFilter
-      ? empDayRows.filter(r => r.dateStr === calendarDayFilter)
-      : empDayRows;
+  const monthDays = useMemo(() => {
+    const total = rosterData?.daysInMonth || new Date(yearNum, monthNum, 0).getDate();
+    return Array.from({ length: total }, (_, idx) => {
+      const day = idx + 1;
+      const dateStr = formatDateStr(yearNum, monthNum, day);
+      const dObj = new Date(yearNum, monthNum - 1, day);
+      return {
+        day,
+        dateStr,
+        weekday: SHORT_WEEKDAYS[dObj.getDay()],
+        isWeekend: dObj.getDay() === 0,
+      };
+    });
+  }, [rosterData, yearNum, monthNum]);
+
+  const dailySummary = useMemo(() => {
+    const emps = rosterData?.employees || [];
+    let appIn = 0;
+    let hrMarked = 0;
+    let hrPending = 0;
+    let mismatch = 0;
+    emps.forEach((emp) => {
+      const rec = recordMap[`${emp.id}_${selectedDate}`];
+      const hasPunch = Boolean(rec?.hasPunchIn);
+      const hrStat = rec?.hrStatus;
+      if (hasPunch) appIn += 1;
+      if (hrStat) hrMarked += 1;
+      else hrPending += 1;
+      if (rec?.isMismatch) mismatch += 1;
+    });
+    return { total: emps.length, appIn, hrMarked, hrPending, mismatch };
+  }, [rosterData, recordMap, selectedDate]);
+
+  const filteredEmployees = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (rosterData?.employees || []).filter((e) => {
+      const matchesSearch =
+        !q ||
+        e.name?.toLowerCase().includes(q) ||
+        e.department?.toLowerCase().includes(q) ||
+        e.employeeId?.toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+
+      const rec = recordMap[`${e.id}_${selectedDate}`];
+      if (activeFilter === 'pending') return !rec?.hrStatus;
+      if (activeFilter === 'mismatch') return Boolean(rec?.isMismatch);
+      return true;
+    });
+  }, [rosterData, searchQuery, activeFilter, recordMap, selectedDate]);
+
+  const selectedEmpStats = useMemo(() => {
+    if (!selectedEmployee) return null;
+    let appPunched = 0;
+    let hrMarked = 0;
+    let mismatch = 0;
+    let totalMins = 0;
+    monthDays.forEach(({ dateStr }) => {
+      const rec = recordMap[`${selectedEmployee.id}_${dateStr}`];
+      if (rec?.hasPunchIn) appPunched += 1;
+      if (rec?.hrStatus) hrMarked += 1;
+      if (rec?.isMismatch) mismatch += 1;
+      if (rec?.durationMinutes) totalMins += rec.durationMinutes;
+    });
+    return { appPunched, hrMarked, mismatch, totalHours: formatHours(totalMins) };
+  }, [selectedEmployee, monthDays, recordMap]);
+
+  const renderEmployeeMonthView = () => {
+    const emp = selectedEmployee;
+    const firstDayOffset = new Date(yearNum, monthNum - 1, 1).getDay();
+    const activeDayStr = focusedMonthDate || formatDateStr(yearNum, monthNum, 1);
+    const activeDayObj =
+      monthDays.find((d) => d.dateStr === activeDayStr) || monthDays[0];
+    const activeRec = recordMap[`${emp.id}_${activeDayStr}`];
+    const activeHoliday = holidayMap[activeDayStr];
+    const activeLeave = leaveMap[`${emp.id}_${activeDayStr}`];
+
+    const appStatus = activeRec?.hasPunchIn
+      ? activeRec.employeeStatus
+      : activeLeave
+        ? 'Leave'
+        : activeHoliday
+          ? 'Holiday'
+          : 'Not Punched';
+    const checkInTime = formatTime(activeRec?.checkIn);
+    const checkOutTime = formatTime(activeRec?.checkOut);
+    const hrStatus = activeRec?.hrStatus || null;
+    const isLocked = Boolean(hrStatus) && !adminUser;
+    const isMarking = markingKey === `${emp.id}-${activeDayStr}`;
+
+    const rowsToList = showAllMonthDays
+      ? monthDays
+      : monthDays.filter(({ dateStr }) => {
+          const rec = recordMap[`${emp.id}_${dateStr}`];
+          return (
+            rec?.hasPunchIn ||
+            rec?.hrStatus ||
+            holidayMap[dateStr] ||
+            leaveMap[`${emp.id}_${dateStr}`] ||
+            dateStr === activeDayStr ||
+            dateStr === rosterData?.today
+          );
+        });
 
     return (
-      <div className="space-y-4 pb-14 w-full max-w-lg mx-auto md:max-w-3xl fade-in">
-        {/* Top Profile & Export Header */}
-        <div className="bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between gap-2">
+      <div className="space-y-4 pb-20">
+        {/* Top Navigation & Export Header */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <button
-              type="button"
-              onClick={() => { setSelectedEmployee(null); setCalendarDayFilter(''); }}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-[#ff5a1f] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-orange-50 transition-colors"
+              onClick={() => setSelectedEmployee(null)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl transition"
             >
-              <ArrowLeft size={14} /> All Staff
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Staff
             </button>
 
             <div className="flex items-center gap-2">
               <button
-                type="button"
-                disabled={Boolean(exporting)}
                 onClick={() => handleExport('excel', emp.id)}
-                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                disabled={exportingType === `excel-${emp.id}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-60 transition"
               >
-                <FileSpreadsheet size={13} /> {exporting === `excel_${emp.id}` ? 'Exporting...' : 'Excel'}
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                {exportingType === `excel-${emp.id}` ? 'Exporting...' : 'Excel'}
               </button>
               <button
-                type="button"
-                disabled={Boolean(exporting)}
                 onClick={() => handleExport('pdf', emp.id)}
-                className="px-3 py-1.5 rounded-xl bg-[#ff5a1f] hover:bg-[#e54e17] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                disabled={exportingType === `pdf-${emp.id}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#ff5a1f] text-white hover:bg-[#e44b15] disabled:opacity-60 transition"
               >
-                <Download size={13} /> {exporting === `pdf_${emp.id}` ? 'Exporting...' : 'PDF'}
+                <Download className="w-3.5 h-3.5" />
+                {exportingType === `pdf-${emp.id}` ? 'Exporting...' : 'PDF'}
               </button>
             </div>
           </div>
 
+          {/* Employee Info & Month Picker */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-100 text-[#ff5a1f] flex items-center justify-center font-black text-lg overflow-hidden shrink-0">
-                {emp.avatar ? (
-                  <img src={emp.avatar} alt={emp.name} className="w-full h-full object-cover" />
-                ) : (
-                  emp.name.charAt(0).toUpperCase()
-                )}
+              <div className="w-10 h-10 rounded-full bg-orange-50 border border-orange-200 text-[#ff5a1f] font-bold flex items-center justify-center text-sm shrink-0">
+                {emp.name?.charAt(0)?.toUpperCase() || 'E'}
               </div>
               <div className="min-w-0">
-                <h2 className="text-lg sm:text-xl font-black text-slate-900 truncate">{emp.name}</h2>
-                <p className="text-xs font-semibold text-slate-500 truncate">
-                  {emp.department || 'Staff'} {emp.empId ? `• ${emp.empId}` : ''}
+                <h2 className="text-base font-bold text-slate-900 truncate">
+                  {emp.name}
+                </h2>
+                <p className="text-xs text-slate-500 truncate">
+                  {emp.department || 'Staff'} • {emp.employeeId || `EMP-${emp.id}`}
                 </p>
               </div>
             </div>
 
-            <input
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => { setSelectedMonth(e.target.value); setCalendarDayFilter(''); }}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-[#ff5a1f]"
-            />
+            <select
+              value={monthNum}
+              onChange={(e) => handleMonthChange(e.target.value)}
+              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-slate-800 shrink-0"
+            >
+              {MONTH_NAMES.map((name, i) => (
+                <option key={name} value={i + 1}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="grid grid-cols-4 gap-px bg-slate-100 rounded-xl overflow-hidden border border-slate-100">
-            <div className="bg-white py-2 px-1 text-center">
-              <p className="text-sm font-black text-slate-900 tabular-nums">{appPresent + appHalf}</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase">App Punched</p>
+          {/* 4 Simple Summary Counters */}
+          {selectedEmpStats && (
+            <div className="grid grid-cols-4 gap-2 mt-4 pt-3 border-t border-slate-100 text-center">
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  {selectedEmpStats.appPunched}
+                </div>
+                <div className="text-[11px] text-slate-500">App Punches</div>
+              </div>
+              <div>
+                <div className="text-sm font-bold text-emerald-600">
+                  {selectedEmpStats.hrMarked}
+                </div>
+                <div className="text-[11px] text-slate-500">HR Marked</div>
+              </div>
+              <div>
+                <div className="text-sm font-bold text-rose-600">
+                  {selectedEmpStats.mismatch}
+                </div>
+                <div className="text-[11px] text-slate-500">Mismatch</div>
+              </div>
+              <div>
+                <div className="text-sm font-bold text-[#ff5a1f]">
+                  {selectedEmpStats.totalHours}
+                </div>
+                <div className="text-[11px] text-slate-500">Hours</div>
+              </div>
             </div>
-            <div className="bg-white py-2 px-1 text-center">
-              <p className="text-sm font-black text-slate-900 tabular-nums">{hrCount}</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase">HR Marked</p>
-            </div>
-            <div className="bg-white py-2 px-1 text-center">
-              <p className={`text-sm font-black tabular-nums ${mismatchCount > 0 ? 'text-rose-600' : 'text-slate-900'}`}>{mismatchCount}</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Mismatch</p>
-            </div>
-            <div className="bg-white py-2 px-1 text-center">
-              <p className="text-sm font-black text-slate-900 tabular-nums">{formatDurationLabel(empTotalMins)}</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Hours</p>
-            </div>
-          </div>
+          )}
         </div>
 
-        {/* Date-Wise Interactive Monthly Calendar */}
-        <div className="bg-white rounded-3xl border border-slate-200/90 p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <CalendarIcon size={14} className="text-[#ff5a1f]" /> Monthly Calendar ({format(monthStart, 'MMMM yyyy')})
+        {/* Monthly Calendar Grid */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <Calendar className="w-4 h-4 text-[#ff5a1f]" />
+              Tap any date below ({MONTH_NAMES[monthNum - 1]} {yearNum})
             </h3>
-            {calendarDayFilter && (
-              <button
-                type="button"
-                onClick={() => setCalendarDayFilter('')}
-                className="text-[11px] font-bold text-[#ff5a1f] hover:underline"
-              >
-                Show Full Month
-              </button>
-            )}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5 mb-1.5 text-center text-[10px] font-bold text-slate-400 uppercase">
-            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
-              <div key={d} className="py-1">{d}</div>
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-slate-400 uppercase mb-1.5">
+            {SHORT_WEEKDAYS.map((w) => (
+              <div key={w}>{w}</div>
             ))}
           </div>
 
           <div className="grid grid-cols-7 gap-1.5">
-            {calGridDays.map((day, idx) => {
-              const dateStr = format(day, 'yyyy-MM-dd');
-              const inMonth = isSameMonth(day, monthStart);
-              const rec = inMonth ? getRecordFor(emp.id, dateStr) : null;
-              const isSelected = calendarDayFilter === dateStr;
+            {Array.from({ length: firstDayOffset }).map((_, i) => (
+              <div key={`empty-${i}`} className="h-10" />
+            ))}
+            {monthDays.map(({ day, dateStr, isWeekend }) => {
+              const rec = recordMap[`${emp.id}_${dateStr}`];
+              const isSelected = dateStr === activeDayStr;
+              const isHoliday = Boolean(holidayMap[dateStr]);
+              const isLeave = Boolean(leaveMap[`${emp.id}_${dateStr}`]);
+              const primaryStatus = rec?.hrStatus || (rec?.hasPunchIn ? rec.employeeStatus : null);
 
-              let dotColor = '';
-              let cellBg = 'bg-slate-50 text-slate-700 hover:bg-slate-100';
-              const calPrimaryStatus = rec ? (rec.hrStatus || rec.employeeStatus) : null;
-              if (rec) {
-                if (rec.isMismatch) {
-                  dotColor = 'bg-rose-500';
-                  cellBg = 'bg-rose-50/80 text-rose-900 border-rose-200';
-                } else if (calPrimaryStatus === 'Present' || calPrimaryStatus === 'Weekly Off (Present)') {
-                  dotColor = 'bg-emerald-500';
-                  cellBg = 'bg-emerald-50/80 text-emerald-900 border-emerald-200';
-                } else if (calPrimaryStatus === 'Half Day') {
-                  dotColor = 'bg-amber-500';
-                  cellBg = 'bg-amber-50/80 text-amber-900 border-amber-200';
-                } else if (calPrimaryStatus === 'Absent') {
-                  dotColor = 'bg-rose-500';
-                  cellBg = 'bg-rose-50/80 text-rose-900 border-rose-200';
-                }
+              let cellStyle = 'bg-slate-50 text-slate-600 border-slate-100';
+              if (primaryStatus === 'Present') {
+                cellStyle = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+              } else if (primaryStatus === 'Half Day') {
+                cellStyle = 'bg-amber-50 text-amber-800 border-amber-200';
+              } else if (primaryStatus === 'Absent') {
+                cellStyle = 'bg-rose-50 text-rose-700 border-rose-200';
+              } else if (isHoliday || isLeave) {
+                cellStyle = 'bg-blue-50 text-blue-700 border-blue-200';
+              } else if (isWeekend) {
+                cellStyle = 'bg-slate-50/70 text-slate-400 border-slate-100';
               }
 
               return (
                 <button
-                  key={idx}
+                  key={dateStr}
                   type="button"
-                  disabled={!inMonth}
-                  onClick={() => setCalendarDayFilter(isSelected ? '' : dateStr)}
-                  className={`relative h-10 rounded-xl border text-xs font-bold flex flex-col items-center justify-center transition-all ${
-                    !inMonth
-                      ? 'opacity-25 bg-slate-50 border-transparent cursor-default'
-                      : isSelected
-                        ? 'bg-[#ff5a1f] text-white border-[#ff5a1f] shadow-md shadow-orange-500/20'
-                        : `${cellBg} border-slate-100`
+                  onClick={() => setFocusedMonthDate(dateStr)}
+                  className={`h-10 rounded-xl border flex flex-col items-center justify-center relative transition ${cellStyle} ${
+                    isSelected
+                      ? 'ring-2 ring-[#ff5a1f] ring-offset-1 font-bold shadow-sm'
+                      : 'hover:border-slate-300'
                   }`}
                 >
-                  <span>{format(day, 'd')}</span>
-                  {dotColor && !isSelected && <span className={`w-1.5 h-1.5 rounded-full mt-0.5 ${dotColor}`} />}
+                  <span className="text-xs leading-none">{day}</span>
+                  <div className="flex items-center gap-0.5 mt-1">
+                    {rec?.hasPunchIn && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-slate-700"
+                        title="Employee Punched"
+                      />
+                    )}
+                    {rec?.hrStatus && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          rec.hrStatus === 'Present'
+                            ? 'bg-emerald-600'
+                            : rec.hrStatus === 'Half Day'
+                              ? 'bg-amber-600'
+                              : 'bg-rose-600'
+                        }`}
+                        title="HR Marked"
+                      />
+                    )}
+                  </div>
                 </button>
               );
             })}
           </div>
+
+          <div className="flex flex-wrap items-center gap-3 mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-slate-700" /> Employee Punch
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" /> HR Present
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-amber-600" /> HR Half Day
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-rose-600" /> HR Absent
+            </span>
+          </div>
         </div>
 
-        {/* Date-Wise Timeline Cards (Image 2 Pattern with App vs HR Cross-Check) */}
+        {/* Selected Date Action Card (Replaces bloated 31-day stacked cards!) */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#ff5a1f]">
+                Selected Date
+              </p>
+              <h4 className="text-sm font-bold text-slate-900">
+                {activeDayObj?.weekday}, {MONTH_NAMES[monthNum - 1]} {activeDayObj?.day} ({activeDayStr})
+              </h4>
+            </div>
+            {(activeHoliday || activeLeave) && (
+              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                {activeHoliday ? `Holiday: ${activeHoliday}` : `Leave: ${activeLeave}`}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Employee App Punch Side */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Employee App Punch
+                </span>
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${getStatusBadgeClass(
+                    appStatus
+                  )}`}
+                >
+                  {appStatus}
+                </span>
+              </div>
+              {checkInTime ? (
+                <div className="text-xs text-slate-700 space-y-0.5">
+                  <div>
+                    <span className="text-slate-500">Punch In:</span>{' '}
+                    <span className="font-semibold text-slate-900">{checkInTime}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Punch Out:</span>{' '}
+                    <span className="font-semibold text-slate-900">
+                      {checkOutTime || 'Still Active'}
+                    </span>
+                    {activeRec?.durationMinutes > 0 && (
+                      <span className="text-slate-500 ml-1.5">
+                        ({formatHours(activeRec.durationMinutes)})
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">No GPS punch on this date.</p>
+              )}
+            </div>
+
+            {/* HR Manual Attendance Side */}
+            <div className="rounded-xl bg-orange-50/40 border border-orange-100 p-3">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                  HR Manual Check
+                </span>
+                {hrStatus ? (
+                  <span
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${getStatusBadgeClass(
+                      hrStatus
+                    )}`}
+                  >
+                    {hrStatus}
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-semibold text-amber-600">
+                    Not Marked Yet
+                  </span>
+                )}
+              </div>
+
+              {isLocked ? (
+                <div className="flex items-center gap-1.5 text-xs text-slate-600 pt-1">
+                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span>Locked after HR marking (only Admin can edit)</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {['Present', 'Half Day', 'Absent'].map((opt) => {
+                    const isActiveOpt = hrStatus === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        disabled={isMarking}
+                        onClick={() => handleMarkAttendance(emp.id, activeDayStr, opt)}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition ${
+                          isActiveOpt
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-[#ff5a1f] hover:text-[#ff5a1f]'
+                        } disabled:opacity-50`}
+                      >
+                        {opt === 'Half Day' ? 'Half' : opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {activeRec?.isMismatch && (
+            <div className="mt-3 flex items-center gap-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Mismatch: Employee app shows <strong>{activeRec.employeeStatus}</strong>, HR marked{' '}
+                <strong>{activeRec.hrStatus}</strong>.
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Clean Compact Monthly Summary List */}
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-slate-800">
+              {showAllMonthDays ? 'All Dates in Month' : 'Active & Marked Dates'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowAllMonthDays((v) => !v)}
+              className="text-xs font-semibold text-[#ff5a1f] hover:underline"
+            >
+              {showAllMonthDays ? 'Show Active Only' : `Show All ${monthDays.length} Days`}
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {rowsToList.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                No punches or HR attendance recorded yet this month. Tap a date on the calendar above or click &quot;Show All {monthDays.length} Days&quot;.
+              </div>
+            ) : (
+              rowsToList.map(({ day, dateStr, weekday }) => {
+                const rec = recordMap[`${emp.id}_${dateStr}`];
+                const isSelected = dateStr === activeDayStr;
+                const inTime = formatTime(rec?.checkIn);
+                const appLbl = rec?.hasPunchIn
+                  ? `${rec.employeeStatus}${inTime ? ` (${inTime})` : ''}`
+                  : 'No Punch';
+                const hrLbl = rec?.hrStatus || 'Pending';
+
+                return (
+                  <button
+                    key={dateStr}
+                    type="button"
+                    onClick={() => setFocusedMonthDate(dateStr)}
+                    className={`w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left transition ${
+                      isSelected ? 'bg-orange-50/70' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-[68px]">
+                      <span className="text-xs font-bold text-slate-900">
+                        {String(day).padStart(2, '0')} {weekday}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 min-w-0 text-xs text-slate-600 truncate">
+                      <span className="text-slate-400 mr-1">App:</span>
+                      <span className="font-medium text-slate-800">{appLbl}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${getStatusBadgeClass(
+                          hrLbl
+                        )}`}
+                      >
+                        HR: {hrLbl}
+                      </span>
+                      {rec?.isMismatch && (
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" title="Mismatch" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  if (selectedEmployee) {
+    return (
+      <div className="max-w-3xl mx-auto">
+        {feedback && (
+          <div
+            className={`mb-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+              feedback.type === 'error'
+                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{feedback.text}</span>
+          </div>
+        )}
+        {renderEmployeeMonthView()}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-4 pb-20">
+      {feedback && (
+        <div
+          className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+            feedback.type === 'error'
+              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Clean Header Banner + Date Strip + Filters */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <div className="bg-[#ff5a1f] text-white p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-100">
+                HR Desk • Attendance Register
+              </p>
+              <h2 className="text-lg font-bold leading-tight mt-0.5">
+                {MONTH_NAMES[monthNum - 1]} {yearNum}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExport('excel')}
+                disabled={exportingType === 'excel-all'}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/25 transition"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                {exportingType === 'excel-all' ? '...' : 'Excel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport('pdf')}
+                disabled={exportingType === 'pdf-all'}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-[#ff5a1f] hover:bg-orange-50 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {exportingType === 'pdf-all' ? '...' : 'PDF'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 mt-3">
+            <span className="text-xs text-orange-100">
+              Compare employee GPS punches vs HR manual attendance
+            </span>
+            <select
+              value={monthNum}
+              onChange={(e) => handleMonthChange(e.target.value)}
+              className="text-xs font-semibold bg-white text-slate-900 rounded-xl px-2.5 py-1.5 border-0"
+            >
+              {MONTH_NAMES.map((name, i) => (
+                <option key={name} value={i + 1}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Scrollable Date Pill Strip */}
+        <div className="px-3 pt-3 pb-2 overflow-x-auto flex items-center gap-1.5 border-b border-slate-100">
+          {monthDays.map(({ day, dateStr, weekday }) => {
+            const active = dateStr === selectedDate;
+            return (
+              <button
+                key={dateStr}
+                type="button"
+                onClick={() => setSelectedDate(dateStr)}
+                className={`min-w-[46px] py-2 px-1.5 rounded-xl flex flex-col items-center justify-center shrink-0 transition ${
+                  active
+                    ? 'bg-[#ff5a1f] text-white font-bold shadow-sm'
+                    : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span className="text-xs leading-none">{day}</span>
+                <span
+                  className={`text-[10px] mt-1 ${
+                    active ? 'text-orange-100' : 'text-slate-400'
+                  }`}
+                >
+                  {weekday}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search + Simple Tab Filters */}
+        <div className="p-3 space-y-2.5">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search employee name or department..."
+              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#ff5a1f]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveFilter('all')}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                activeFilter === 'all'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              All Staff ({dailySummary.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveFilter('pending')}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                activeFilter === 'pending'
+                  ? 'bg-[#ff5a1f] text-white border-[#ff5a1f]'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              Needs HR ({dailySummary.hrPending})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveFilter('mismatch')}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                activeFilter === 'mismatch'
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : 'bg-rose-50 text-rose-700 border-rose-200'
+              }`}
+            >
+              Mismatch ({dailySummary.mismatch})
+            </button>
+            <span className="ml-auto text-[11px] text-slate-500 font-medium">
+              {dailySummary.appIn} Punched In
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Staff Cards (Clear 2-Column Side-by-Side Comparison) */}
+      {loading && !rosterData ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+          Loading staff attendance...
+        </div>
+      ) : filteredEmployees.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+          No employees match this filter for {selectedDate}.
+        </div>
+      ) : (
         <div className="space-y-3">
-          {displayedRows.map(row => {
-            const pct = Math.min(100, Math.round(((row.rec?.durationMinutes || 0) / 480) * 100));
-            const isHrMarked = Boolean(row.hrStatus);
-            const isLockedForHr = isHrMarked && !adminUser;
-            const actionKey = `${emp.id}_${row.dateStr}`;
-            const isBusy = submittingKey === actionKey;
+          {filteredEmployees.map((emp) => {
+            const rec = recordMap[`${emp.id}_${selectedDate}`];
+            const holidayName = holidayMap[selectedDate];
+            const leaveType = leaveMap[`${emp.id}_${selectedDate}`];
+
+            const checkInTime = formatTime(rec?.checkIn);
+            const checkOutTime = formatTime(rec?.checkOut);
+            const appStatus = rec?.hasPunchIn
+              ? rec.employeeStatus
+              : leaveType
+                ? 'Leave'
+                : holidayName
+                  ? 'Holiday'
+                  : 'Not Punched';
+            const hrStatus = rec?.hrStatus || null;
+            const isLocked = Boolean(hrStatus) && !adminUser;
+            const isMarking = markingKey === `${emp.id}-${selectedDate}`;
 
             return (
-              <div key={row.dateStr} className="flex items-stretch gap-3">
-                {/* Left Time Rail */}
-                <div className="w-16 shrink-0 flex flex-col items-center justify-between py-2 text-center">
-                  <div>
-                    <p className="text-[11px] font-black text-slate-900">{String(row.dayNum).padStart(2, '0')} {row.weekdayShort}</p>
-                    <p className="text-[10px] font-semibold text-slate-500 tabular-nums mt-0.5">
-                      {row.rec?.checkIn ? formatShortTime(row.rec.checkIn) : '--:--'}
-                    </p>
-                  </div>
-                  <div className="w-px flex-1 border-l-2 border-dashed border-slate-200 my-1" />
-                  <p className="text-[10px] font-semibold text-slate-400 tabular-nums">
-                    {row.rec?.checkOut ? formatShortTime(row.rec.checkOut) : (row.rec?.hasPunchIn ? 'Active' : '--:--')}
-                  </p>
+              <div
+                key={emp.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"
+              >
+                {/* Employee Header Row */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEmployee(emp)}
+                    className="flex items-center gap-2.5 min-w-0 text-left group"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                      {emp.name?.charAt(0)?.toUpperCase() || 'E'}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-slate-900 group-hover:text-[#ff5a1f] truncate transition">
+                        {emp.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 truncate">
+                        {emp.department || 'Staff'} • {emp.employeeId || `EMP-${emp.id}`}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEmployee(emp)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#ff5a1f] bg-orange-50 hover:bg-orange-100 px-2.5 py-1.5 rounded-xl shrink-0 transition"
+                  >
+                    View Month <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
 
-                {/* Right Notched Cross-Check Card */}
-                <div className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-                  {/* Top Dual Cross-Check Header */}
-                  <div className="px-3.5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${getStatusBadgeClass(row.appStatus)}`}>
-                        App: {row.appStatus}
+                {/* Clear Side-by-Side Comparison: Employee Punch vs HR Attendance */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Left: Employee Check-In */}
+                  <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                        Employee Punch
                       </span>
-                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${getStatusBadgeClass(row.hrStatus || 'Pending')}`}>
-                        HR: {row.hrStatus || 'Pending'}
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${getStatusBadgeClass(
+                          appStatus
+                        )}`}
+                      >
+                        {appStatus}
                       </span>
-                      {row.rec?.hasPunchIn && row.hrStatus && (
-                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${row.rec.isMismatch ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                          {row.rec.isMismatch ? 'Mismatch' : 'Match'}
+                    </div>
+
+                    <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-700">
+                      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      {checkInTime ? (
+                        <span className="font-medium">
+                          In {checkInTime} • Out {checkOutTime || 'Active'}
+                        </span>
+                      ) : holidayName ? (
+                        <span className="text-purple-700 font-medium">
+                          Holiday: {holidayName}
+                        </span>
+                      ) : leaveType ? (
+                        <span className="text-blue-700 font-medium">
+                          Approved Leave ({leaveType})
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">No GPS punch yet</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: HR Manual Attendance */}
+                  <div className="rounded-xl bg-orange-50/40 border border-orange-100 p-3 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                        HR Attendance
+                      </span>
+                      {hrStatus ? (
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${getStatusBadgeClass(
+                            hrStatus
+                          )}`}
+                        >
+                          {hrStatus}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-amber-600">
+                          Not Marked
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-12 h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                        <div className="h-full rounded-full bg-[#ff5a1f]" style={{ width: `${pct}%` }} />
+
+                    {isLocked ? (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                        <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>Locked (only Admin can change)</span>
                       </div>
-                      <span className="text-[10px] font-bold text-slate-500 tabular-nums">{pct}%</span>
-                    </div>
-                  </div>
-
-                  {/* Card Body + Manual HR Cross-Check Controls */}
-                  <div className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">
-                        {row.rec?.hasPunchIn
-                          ? `GPS In ${formatShortTime(row.rec.checkIn)}${row.rec.checkOut ? ` • Out ${formatShortTime(row.rec.checkOut)}` : ''}`
-                          : (row.holiday ? row.holiday.name : row.leave ? `${row.leave.type} Approved` : 'No Employee GPS Punch')}
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {row.rec?.durationMinutes ? `Worked ${formatDurationLabel(row.rec.durationMinutes)}` : row.dateStr}
-                      </p>
-                    </div>
-
-                    {isLockedForHr ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-semibold w-max">
-                        <Lock size={11} /> HR: {row.hrStatus} • Locked
-                      </span>
                     ) : (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {['Present', 'Half Day', 'Absent'].map(st => {
-                          const active = row.hrStatus === st;
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {['Present', 'Half Day', 'Absent'].map((opt) => {
+                          const isSelectedOpt = hrStatus === opt;
                           return (
                             <button
-                              key={st}
+                              key={opt}
                               type="button"
-                              disabled={isBusy}
-                              onClick={() => handleMarkAttendance(emp.id, row.dateStr, st)}
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-50 ${
-                                active
-                                  ? 'bg-[#ff5a1f] text-white border-[#ff5a1f]'
-                                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-                              }`}
+                              disabled={isMarking}
+                              onClick={() =>
+                                handleMarkAttendance(emp.id, selectedDate, opt)
+                              }
+                              className={`py-1.5 px-1.5 rounded-lg text-xs font-semibold border transition ${
+                                isSelectedOpt
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#ff5a1f] hover:text-[#ff5a1f]'
+                              } disabled:opacity-50`}
                             >
-                              {st === 'Half Day' ? 'Half' : st}
+                              {opt === 'Half Day' ? 'Half' : opt}
                             </button>
                           );
                         })}
@@ -483,248 +1044,22 @@ export default function HrTaskboxAttendance({ user }) {
                     )}
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
 
-  // ======================== MAIN DAILY ROSTER TIMELINE (IMAGE 2 PATTERN IN GEONIXA THEME) ========================
-  return (
-    <div className="space-y-4 pb-14 w-full max-w-lg mx-auto md:max-w-3xl fade-in">
-      {/* Top Curved Orange-White App Header + Horizontal Date Pill Strip */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-[#ff5a1f] to-orange-500 text-white">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-widest text-orange-100">HR Desk Roster</p>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight">Daily Attendance</h1>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={Boolean(exporting)}
-                onClick={() => handleExport('excel')}
-                className="px-2.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold border border-white/25 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-              >
-                <FileSpreadsheet size={13} /> Excel
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(exporting)}
-                onClick={() => handleExport('pdf')}
-                className="px-2.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold border border-white/25 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-              >
-                <Download size={13} /> PDF
-              </button>
-            </div>
-          </div>
-
-          {/* Month Selector */}
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <span className="text-sm font-bold text-white">
-              {new Date(yearNum, monthNum - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-            </span>
-            <input
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-xs font-bold outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Image 2 Horizontal Pill Date Selector */}
-        <div className="p-3 bg-white border-b border-slate-100 overflow-x-auto flex items-center gap-2 no-scrollbar">
-          {monthDays.map(md => {
-            const active = md.dateStr === selectedDate;
-            return (
-              <button
-                key={md.dateStr}
-                ref={el => { pillRefs.current[md.dateStr] = el; }}
-                type="button"
-                onClick={() => setSelectedDate(md.dateStr)}
-                className={`shrink-0 w-12 py-2.5 rounded-2xl flex flex-col items-center justify-center transition-all ${
-                  active
-                    ? 'bg-[#ff5a1f] text-white shadow-md shadow-orange-500/25 scale-105'
-                    : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <span className="text-sm font-black leading-none">{md.dayNum}</span>
-                <span className={`text-[10px] font-bold mt-1 ${active ? 'text-orange-50' : 'text-slate-400'}`}>
-                  {md.weekdayShort}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Quick Search & Selected Date Tally */}
-        <div className="p-3 sm:px-4 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="relative flex-1">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search employee name or department..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-[#ff5a1f]"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-600 shrink-0 tabular-nums">
-            <span className="px-2 py-1 rounded-lg bg-white border border-slate-200">{dayAppPunched} App In</span>
-            <span className="px-2 py-1 rounded-lg bg-white border border-slate-200">{dayHrMarked} HR Marked</span>
-            <span className="px-2 py-1 rounded-lg bg-orange-50 text-[#ff5a1f] border border-orange-200">{dayHrPending} HR Pending</span>
-            {dayMismatch > 0 && (
-              <span className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">{dayMismatch} Mismatch</span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Image 2 Vertical Time-Rail + Employee Cross-Check Profile Cards */}
-      {loading ? (
-        <div className="space-y-3 animate-pulse">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="h-28 rounded-2xl bg-white border border-slate-200" />
-          ))}
-        </div>
-      ) : filteredEmployees.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
-          <p className="text-sm font-bold text-slate-500">No employees found.</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filteredEmployees.map(emp => {
-            const rec = getRecordFor(emp.id, selectedDate);
-            const leave = getLeaveFor(emp.id, selectedDate);
-            const holiday = holidayMap.get(selectedDate);
-            const appStatus = rec
-              ? rec.employeeStatus
-              : leave
-                ? 'On Leave'
-                : holiday
-                  ? 'Holiday'
-                  : 'Not Punched';
-            const hrStatus = rec?.hrStatus || null;
-
-            const pct = Math.min(100, Math.round(((rec?.durationMinutes || 0) / 480) * 100));
-            const isLockedForHr = Boolean(hrStatus) && !adminUser;
-            const actionKey = `${emp.id}_${selectedDate}`;
-            const isBusy = submittingKey === actionKey;
-
-            return (
-              <div key={emp.id} className="flex items-stretch gap-3">
-                {/* Left Check-In / Check-Out Time Rail */}
-                <div className="w-16 shrink-0 flex flex-col items-center justify-between py-2 text-center">
-                  <div>
-                    <span className="text-[9px] font-bold uppercase text-slate-400 block">IN</span>
-                    <span className="text-[11px] font-bold text-slate-800 tabular-nums">
-                      {rec?.checkIn ? formatShortTime(rec.checkIn) : '--:--'}
+                {/* Clear Cross-Check Match / Mismatch Footer */}
+                {rec?.isMismatch ? (
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Mismatch: App shows <strong>{rec.employeeStatus}</strong>, HR marked{' '}
+                      <strong>{rec.hrStatus}</strong>
                     </span>
                   </div>
-                  <div className="w-px flex-1 border-l-2 border-dashed border-slate-200 my-1.5" />
-                  <div>
-                    <span className="text-[11px] font-bold text-slate-500 tabular-nums block">
-                      {rec?.checkOut ? formatShortTime(rec.checkOut) : (rec?.hasPunchIn ? 'Active' : '--:--')}
-                    </span>
-                    <span className="text-[9px] font-bold uppercase text-slate-400 block">OUT</span>
+                ) : rec?.hasPunchIn && hrStatus ? (
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3 py-1.5">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Employee punch matches HR attendance</span>
                   </div>
-                </div>
-
-                {/* Right Card (Dual App + HR Cross-Check Status + Clickable Profile + Manual Action) */}
-                <div className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:border-orange-200 transition-all overflow-hidden">
-                  {/* Top Tabbed Dual Cross-Check Header */}
-                  <div className="px-3.5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border shrink-0 ${getStatusBadgeClass(appStatus)}`}>
-                        App: {appStatus}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border shrink-0 ${getStatusBadgeClass(hrStatus || 'Pending')}`}>
-                        HR: {hrStatus || 'Pending'}
-                      </span>
-                      {rec?.hasPunchIn && hrStatus && (
-                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${rec.isMismatch ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                          {rec.isMismatch ? 'Mismatch' : 'Match'}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="w-12 h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                        <div className="h-full rounded-full bg-[#ff5a1f]" style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-500 tabular-nums">{pct}%</span>
-                    </div>
-                  </div>
-
-                  {/* Clickable Employee Profile Area */}
-                  <div
-                    onClick={() => { setSelectedEmployee(emp); setCalendarDayFilter(''); }}
-                    className="p-3.5 cursor-pointer hover:bg-slate-50/50 transition-colors flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 overflow-hidden font-black text-sm">
-                        {emp.avatar ? (
-                          <img src={emp.avatar} alt={emp.name} className="w-full h-full object-cover" />
-                        ) : (
-                          emp.name.charAt(0).toUpperCase()
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-black text-slate-900 truncate">{emp.name}</h3>
-                        <p className="text-[11px] font-semibold text-slate-500 truncate">
-                          {emp.department || 'Staff'} {emp.empId ? `• ${emp.empId}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-bold text-[#ff5a1f] inline-flex items-center gap-0.5 shrink-0">
-                      Calendar <ChevronRight size={13} />
-                    </span>
-                  </div>
-
-                  {/* HR Manual Cross-Check Action Strip */}
-                  <div className="px-3.5 py-2.5 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-2">
-                    {isLockedForHr ? (
-                      <div className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Lock size={12} className="text-slate-400" />
-                          HR Marked ({hrStatus}) — Locked
-                        </span>
-                        <span className="text-[10px] text-slate-400">Admin can edit</span>
-                      </div>
-                    ) : (
-                      <>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
-                          {hrStatus ? 'Admin Edit' : 'HR Manual'}
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5 flex-1 max-w-[230px]">
-                          {['Present', 'Half Day', 'Absent'].map(st => {
-                            const active = hrStatus === st;
-                            return (
-                              <button
-                                key={st}
-                                type="button"
-                                disabled={isBusy}
-                                onClick={(e) => { e.stopPropagation(); handleMarkAttendance(emp.id, selectedDate, st); }}
-                                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1 ${
-                                  active
-                                    ? 'bg-[#ff5a1f] text-white border-[#ff5a1f]'
-                                    : 'bg-white hover:bg-orange-50 hover:border-orange-200 text-slate-700 border-slate-200'
-                                }`}
-                              >
-                                {active && <Check size={10} />}
-                                {st === 'Half Day' ? 'Half' : st}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
+                ) : null}
               </div>
             );
           })}
