@@ -388,7 +388,7 @@ const Leaves = () => {
                     </div>
                   </div>
                   
-                  {hasAdminAccess(user) && leave.status === 'Pending' && (
+                  {(isSuperAdmin(user) || (hasAdminAccess(user) && leave.employeeId !== user?.id && leave.employee?.role !== 'hr' && leave.employee?.role !== 'admin')) && leave.status === 'Pending' && (
                     <div className="w-full md:w-80 shrink-0 flex flex-col justify-center border-t md:border-t-0 md:border-l border-gray-100 pt-8 md:pt-0 md:pl-10">
                       <div className="flex flex-col gap-3 bg-gray-50 p-5 rounded-2xl border border-gray-100">
                         <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest block text-center mb-1">Admin Actions</span>
@@ -484,7 +484,7 @@ const Leaves = () => {
                     )}
                   </div>
                   
-                  {hasAdminAccess(user) && problem.status === 'Pending' && (
+                  {(isSuperAdmin(user) || (hasAdminAccess(user) && problem.employeeId !== user?.id && problem.employee?.role !== 'hr' && problem.employee?.role !== 'admin')) && problem.status === 'Pending' && (
                     <div className="w-full md:w-80 shrink-0 flex flex-col justify-center border-t md:border-t-0 md:border-l border-gray-100 pt-8 md:pt-0 md:pl-10">
                       <div className="flex flex-col gap-3 bg-gray-50 p-5 rounded-2xl border border-gray-100">
                         <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest block text-center mb-1">Admin Actions</span>

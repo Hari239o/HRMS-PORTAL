@@ -7,12 +7,20 @@ const PDFDocument = require('pdfkit');
 
 const router = express.Router();
 
+const getWorkforceWhere = (viewerRole) => (
+  viewerRole === 'hr' ? { role: { notIn: ['admin', 'hr'] } } : { role: { not: 'admin' } }
+);
+
 router.get('/dashboard-stats', authenticate, authorize(['admin', 'hr']), async (req, res) => {
   const today = DateTime.now().setZone('Asia/Kolkata').toISODate();
+  const workforceWhere = getWorkforceWhere(req.user.role);
   try {
-    const totalEmployees = await prisma.employee.count({
-      where: { role: { not: 'admin' } }
+    const workforceEmployees = await prisma.employee.findMany({
+      where: workforceWhere,
+      select: { id: true, name: true }
     });
+    const workforceIds = new Set(workforceEmployees.map(e => e.id));
+    const totalEmployees = workforceEmployees.length;
 
     const attendanceRecords = await prisma.attendance.findMany({
       where: { date: today },
@@ -21,28 +29,23 @@ router.get('/dashboard-stats', authenticate, authorize(['admin', 'hr']), async (
     
     let presentTodayList = [];
     let halfDaysTodayList = [];
-    const attendedEmpIds = [];
+    const attendedEmpIds = new Set();
     
     attendanceRecords.forEach(data => {
+      if (!workforceIds.has(data.employeeId)) return;
       const empName = data.employee?.name || 'Unknown';
       if (data.status === 'Present') {
         presentTodayList.push({ id: data.employeeId, name: empName });
-        attendedEmpIds.push(data.employeeId);
+        attendedEmpIds.add(data.employeeId);
       } else if (data.status === 'Half Day' || data.status === 'Late') {
         halfDaysTodayList.push({ id: data.employeeId, name: empName, status: data.status });
-        attendedEmpIds.push(data.employeeId);
+        attendedEmpIds.add(data.employeeId);
       }
     });
 
-    const absentEmployees = await prisma.employee.findMany({
-      where: {
-        role: { not: 'admin' },
-        id: { notIn: attendedEmpIds }
-      },
-      select: { id: true, name: true }
-    });
-
-    const absentTodayList = absentEmployees.map(emp => ({ id: emp.id, name: emp.name }));
+    const absentTodayList = workforceEmployees
+      .filter(emp => !attendedEmpIds.has(emp.id))
+      .map(emp => ({ id: emp.id, name: emp.name }));
 
     const leavesTodayRecords = await prisma.leave.findMany({
       where: {
@@ -53,7 +56,9 @@ router.get('/dashboard-stats', authenticate, authorize(['admin', 'hr']), async (
       include: { employee: { select: { id: true, name: true } } }
     });
     
-    const leavesTodayList = leavesTodayRecords.map(l => ({ id: l.employeeId, name: l.employee?.name || 'Unknown', type: l.type }));
+    const leavesTodayList = leavesTodayRecords
+      .filter(l => workforceIds.has(l.employeeId))
+      .map(l => ({ id: l.employeeId, name: l.employee?.name || 'Unknown', type: l.type }));
 
     res.json({
       totalEmployees,
@@ -77,13 +82,17 @@ router.get('/analytics/monthly', authenticate, authorize(['admin', 'hr']), async
   const endDate = DateTime.fromISO(startDate).plus({ months: 1 }).minus({ days: 1 }).toISODate();
 
   try {
-    const attendanceRecords = await prisma.attendance.findMany({
-      where: {
-        date: {
-          gte: startDate,
-          lte: endDate
-        }
+    const attWhere = {
+      date: {
+        gte: startDate,
+        lte: endDate
       }
+    };
+    if (req.user.role === 'hr') {
+      attWhere.employee = { role: { notIn: ['admin', 'hr'] } };
+    }
+    const attendanceRecords = await prisma.attendance.findMany({
+      where: attWhere
     });
 
     const stats = { Present: 0, 'Half Day': 0, Absent: 0 };
@@ -106,7 +115,7 @@ router.get('/monthly', authenticate, authorize(['admin', 'hr']), async (req, res
     const endDate = DateTime.fromISO(startDate).plus({ months: 1 }).minus({ days: 1 }).toISODate();
 
   try {
-    let whereClause = { role: { not: 'admin' } };
+    let whereClause = getWorkforceWhere(req.user.role);
     if (department && department !== 'All') {
       whereClause.department = department;
     }
@@ -155,11 +164,14 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
   try {
     const { month, year } = req.query;
     
-    let attendanceFilter = {};
+    let attendanceFilter = req.user.role === 'hr'
+      ? { employee: { role: { notIn: ['admin', 'hr'] } } }
+      : {};
     if (month && year) {
         const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
         const endDate = DateTime.fromISO(startDate).plus({ months: 1 }).minus({ days: 1 }).toISODate();
         attendanceFilter = {
+            ...attendanceFilter,
             date: {
                 gte: startDate,
                 lte: endDate
@@ -685,7 +697,11 @@ router.get('/dashboard-full', authenticate, authorize(['admin', 'hr']), async (r
   const endDate = DateTime.fromISO(startDate).plus({ months: 1 }).minus({ days: 1 }).toISODate();
 
   try {
-    const workforce = await prisma.employee.findMany({ where: { role: { not: 'admin' } } });
+    const isHrViewer = req.user.role === 'hr';
+    // HR manages all non-HR employees; Admin manages all employees + HR
+    const workforce = await prisma.employee.findMany({ where: getWorkforceWhere(req.user.role) });
+    const workforceIds = new Set(workforce.map(e => e.id));
+    const workforceIdList = Array.from(workforceIds);
     const allEmployees = await prisma.employee.findMany({ orderBy: { name: 'asc' } });
     const starPerformersRaw = await prisma.employee.findMany({
       where: { starPerformer: { not: 'none' } },
@@ -725,31 +741,53 @@ router.get('/dashboard-full', authenticate, authorize(['admin', 'hr']), async (r
     ] = await Promise.all([
       prisma.attendance.findMany({ where: { date: today } }),
       prisma.attendance.findMany({ where: { date: { gte: startDate, lte: endDate } } }),
-      prisma.leave.findMany({ orderBy: { createdAt: 'desc' }, take: 10, include: { employee: { select: { name: true } } } }),
-      prisma.problem.findMany({ orderBy: { createdAt: 'desc' }, take: 10 }),
       prisma.leave.findMany({
-        where: { status: 'Pending' },
+        where: isHrViewer ? { employeeId: { in: workforceIdList } } : {},
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        include: { employee: { select: { name: true } } }
+      }),
+      prisma.problem.findMany({
+        where: isHrViewer ? { employeeId: { in: workforceIdList } } : {},
+        orderBy: { createdAt: 'desc' },
+        take: 10
+      }),
+      prisma.leave.findMany({
+        where: isHrViewer
+          ? { status: 'Pending', employeeId: { in: workforceIdList } }
+          : { status: 'Pending' },
         orderBy: { createdAt: 'desc' },
         take: 10,
         include: { employee: { select: { name: true, department: true } } }
       }),
       prisma.approval.findMany({
-        where: { status: 'pending' },
+        where: isHrViewer
+          ? { status: 'pending', requestedByRole: { notIn: ['admin', 'hr'] } }
+          : { status: 'pending' },
         orderBy: { createdAt: 'desc' },
         take: 10
       }),
-      prisma.resignation.count({ where: { status: 'Pending' } }),
-      prisma.problem.count({ where: { status: 'Pending' } }),
+      prisma.resignation.count({
+        where: isHrViewer
+          ? { status: 'Pending', employeeId: { in: workforceIdList } }
+          : { status: 'Pending' }
+      }),
+      prisma.problem.count({
+        where: isHrViewer
+          ? { status: 'Pending', employeeId: { in: workforceIdList } }
+          : { status: 'Pending' }
+      }),
       prisma.leave.findMany({ where: { employeeId: req.user.id }, orderBy: { createdAt: 'desc' } }),
       prisma.salary.findMany({ where: { employeeId: req.user.id, status: 'Released' }, orderBy: { month: 'desc' }, take: 3 })
     ]);
 
-    // 1. Dashboard Stats
+    // 1. Dashboard Stats (workforce filtered so HR attendance only goes to Admin)
     let presentTodayList = [];
     let halfDaysTodayList = [];
     const attendedEmpIds = new Set();
     const todayStatusByEmp = new Map();
     attendanceRecords.forEach(data => {
+      if (!workforceIds.has(data.employeeId)) return;
       const empName = workforce.find(e => e.id === data.employeeId)?.name || 'Unknown';
       if (data.status === 'Present') {
         presentTodayList.push({ id: data.employeeId, name: empName });
@@ -766,7 +804,9 @@ router.get('/dashboard-full', authenticate, authorize(['admin', 'hr']), async (r
       where: { status: 'Approved', fromDate: { lte: new Date(`${today}T23:59:59Z`) }, toDate: { gte: new Date(`${today}T00:00:00Z`) } },
       include: { employee: true }
     });
-    const leavesTodayList = leavesTodayRecords.map(l => ({ id: l.employeeId, name: l.employee?.name || 'Unknown', type: l.type }));
+    const leavesTodayList = leavesTodayRecords
+      .filter(l => workforceIds.has(l.employeeId))
+      .map(l => ({ id: l.employeeId, name: l.employee?.name || 'Unknown', type: l.type }));
     
     const dashboardStats = {
       totalEmployees: workforce.length, presentToday: presentTodayList.length, halfDaysToday: halfDaysTodayList.length,
@@ -792,7 +832,10 @@ router.get('/dashboard-full', authenticate, authorize(['admin', 'hr']), async (r
 
     // 2. Analytics Monthly
     const analytics = { Present: 0, 'Half Day': 0, Absent: 0 };
-    monthlyAttendance.forEach(doc => { if (analytics[doc.status] !== undefined) analytics[doc.status]++; });
+    monthlyAttendance.forEach(doc => {
+      if (!workforceIds.has(doc.employeeId)) return;
+      if (analytics[doc.status] !== undefined) analytics[doc.status]++;
+    });
 
     // 3. Recent Activity
     const activities = [

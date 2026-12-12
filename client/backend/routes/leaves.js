@@ -50,8 +50,13 @@ router.post('/', authenticate, upload.single('document'), async (req, res) => {
       const empName = emp ? emp.name : req.user.name || 'Employee';
       const empEmail = emp ? emp.email : req.user.email || '';
       
-      const hrEmail = process.env.HR_EMAIL || process.env.EMAIL_USER;
-      const subject = `Leave Request: ${empName} (${type})`;
+      // Route HR leaves to Admin only; employee leaves go to HR + Admin
+      const targetRoles = req.user.role === 'hr' ? ['admin'] : ['admin', 'hr'];
+      const recipientEmail = req.user.role === 'hr'
+        ? (process.env.ADMIN_EMAIL || process.env.EMAIL_USER)
+        : (process.env.HR_EMAIL || process.env.EMAIL_USER);
+
+      const subject = `${req.user.role === 'hr' ? 'HR ' : ''}Leave Request: ${empName} (${type})`;
       const html = `
         <p>New leave request submitted:</p>
         <ul>
@@ -62,21 +67,21 @@ router.post('/', authenticate, upload.single('document'), async (req, res) => {
           <li><strong>Reason:</strong> ${reason}</li>
         </ul>
       `;
-      if (hrEmail) {
-        await sendEmail(hrEmail, subject, html, [], {
+      if (recipientEmail) {
+        await sendEmail(recipientEmail, subject, html, [], {
           from: `"${empName} via Geonixa" <${process.env.EMAIL_USER || 'your_email@gmail.com'}>`,
           replyTo: empEmail
         });
       }
 
-      // Notify all admins & HR via in-app notification
-      const admins = await prisma.employee.findMany({ where: { role: { in: ['admin', 'hr'] } } });
-      for (const admin of admins) {
+      const recipients = await prisma.employee.findMany({ where: { role: { in: targetRoles } } });
+      for (const recipient of recipients) {
+        if (recipient.id === req.user.id) continue;
         await prisma.notification.create({
           data: {
-            userId: admin.id,
-            title: 'New Leave Request',
-            message: `Hey Admin! 👋 There's a new task waiting for you at Geonixa. ${empName} just submitted a Leave request (${type}). Could you take a look?`,
+            userId: recipient.id,
+            title: `${req.user.role === 'hr' ? 'HR ' : ''}New Leave Request`,
+            message: `${empName} submitted a ${type} request (${fromDate} to ${toDate}).`,
             type: 'leave_request',
             data: { leaveId: newLeave.id, type }
           }
@@ -95,15 +100,25 @@ router.post('/', authenticate, upload.single('document'), async (req, res) => {
 router.get('/', authenticate, async (req, res) => {
   try {
     let leaves = [];
-    const isAdminOrHr = req.user.role === 'admin' || req.user.role === 'hr';
-    if (!isAdminOrHr || req.query.scope === 'mine') {
+    if (req.user.role === 'admin' && req.query.scope !== 'mine') {
       leaves = await prisma.leave.findMany({
-        where: { employeeId: req.user.id },
+        include: { employee: true },
+        orderBy: { createdAt: 'desc' }
+      });
+    } else if (req.user.role === 'hr' && req.query.scope !== 'mine') {
+      leaves = await prisma.leave.findMany({
+        where: {
+          OR: [
+            { employeeId: req.user.id },
+            { employee: { role: { notIn: ['admin', 'hr'] } } }
+          ]
+        },
         include: { employee: true },
         orderBy: { createdAt: 'desc' }
       });
     } else {
       leaves = await prisma.leave.findMany({
+        where: { employeeId: req.user.id },
         include: { employee: true },
         orderBy: { createdAt: 'desc' }
       });
@@ -116,7 +131,7 @@ router.get('/', authenticate, async (req, res) => {
         documentUrl: l.documentUrl ? await generateSignedUrl(l.documentUrl, 60) : null,
         fromDate: l.fromDate.toISOString().split('T')[0], // format back for frontend
         toDate: l.toDate.toISOString().split('T')[0],
-        employee: { name: emp.name || 'Unknown', department: emp.department || 'Unknown', empId: emp.empId || 'UNKN', avatar: emp.avatar ? await generateSignedUrl(emp.avatar, 60 * 24 * 7) : null }
+        employee: { id: emp.id || l.employeeId, role: emp.role || 'employee', name: emp.name || 'Unknown', department: emp.department || 'Unknown', empId: emp.empId || 'UNKN', avatar: emp.avatar ? await generateSignedUrl(emp.avatar, 60 * 24 * 7) : null }
       };
     }));
     res.json(formatted);
@@ -128,6 +143,17 @@ router.get('/', authenticate, async (req, res) => {
 router.put('/:id/status', authenticate, authorize(['admin', 'hr']), async (req, res) => {
   const { status, adminComment } = req.body;
   try {
+    const existingLeave = await prisma.leave.findUnique({
+      where: { id: req.params.id },
+      include: { employee: { select: { role: true } } }
+    });
+    if (!existingLeave) {
+      return res.status(404).json({ error: 'Leave request not found' });
+    }
+    if ((existingLeave.employee?.role === 'hr' || existingLeave.employee?.role === 'admin' || existingLeave.employeeId === req.user.id) && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'HR leave requests can only be approved or rejected by Admin.' });
+    }
+
     const updateData = { status };
     if (adminComment) {
       updateData.adminComment = adminComment;

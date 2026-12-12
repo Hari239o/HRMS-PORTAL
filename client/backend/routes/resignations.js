@@ -6,9 +6,18 @@ const router = express.Router();
 router.get('/', authenticate, async (req, res) => {
   try {
     const isAdminOrHr = req.user.role === 'admin' || req.user.role === 'hr';
+    const employees = await prisma.employee.findMany();
+    const employeesMap = {};
+    employees.forEach(emp => { employeesMap[emp.id] = emp; });
+
     let whereClause = {};
     if (!isAdminOrHr || req.query.scope === 'mine') {
       whereClause.employeeId = req.user.id;
+    } else if (req.user.role === 'hr') {
+      const visibleIds = employees
+        .filter(emp => emp.id === req.user.id || (emp.role !== 'admin' && emp.role !== 'hr'))
+        .map(emp => emp.id);
+      whereClause.employeeId = { in: visibleIds };
     }
     
     const records = await prisma.resignation.findMany({
@@ -17,10 +26,6 @@ router.get('/', authenticate, async (req, res) => {
     });
 
     if (isAdminOrHr && req.query.scope !== 'mine') {
-      const employees = await prisma.employee.findMany();
-      const employeesMap = {};
-      employees.forEach(emp => { employeesMap[emp.id] = emp; });
-      
       const enriched = records.map(r => ({
         ...r,
         requestedLWD: r.requestedLWD ? r.requestedLWD.toISOString() : null,
@@ -29,6 +34,7 @@ router.get('/', authenticate, async (req, res) => {
         updatedAt: r.updatedAt.toISOString(),
         employeeName: employeesMap[r.employeeId]?.name || 'Unknown',
         employeeEmail: employeesMap[r.employeeId]?.email || 'Unknown',
+        employeeRole: employeesMap[r.employeeId]?.role || 'employee',
         department: employeesMap[r.employeeId]?.department || 'Unknown'
       }));
       return res.json(enriched);
@@ -80,15 +86,17 @@ router.post('/', authenticate, async (req, res) => {
 
     res.status(201).json({ id: newResignation.id, ...newResignation });
 
-    // Notify admins about new resignation
+    // Route HR resignations to Admin only; employee resignations go to HR + Admin
     try {
-      const admins = await prisma.employee.findMany({ where: { role: { in: ['admin', 'hr'] } } });
+      const targetRoles = req.user.role === 'hr' ? ['admin'] : ['admin', 'hr'];
+      const admins = await prisma.employee.findMany({ where: { role: { in: targetRoles } } });
       for (const admin of admins) {
+        if (admin.id === req.user.id) continue;
         await prisma.notification.create({
           data: {
             userId: admin.id,
-            title: 'Resignation Submitted',
-            message: `Hey Admin! 🚨 Action Required: ${req.user.name || 'An employee'} has just submitted a resignation request.`,
+            title: `${req.user.role === 'hr' ? 'HR ' : ''}Resignation Submitted`,
+            message: `${req.user.name || 'An employee'} submitted a resignation request.`,
             type: 'resignation_creation',
             data: { resignationId: newResignation.id }
           }
@@ -110,6 +118,11 @@ router.patch('/:id', authenticate, authorize(['admin', 'hr']), async (req, res) 
   try {
     const resignation = await prisma.resignation.findUnique({ where: { id } });
     if (!resignation) return res.status(404).json({ error: 'Resignation record not found' });
+
+    const owner = await prisma.employee.findUnique({ where: { id: resignation.employeeId }, select: { role: true } });
+    if ((owner?.role === 'hr' || owner?.role === 'admin' || resignation.employeeId === req.user.id) && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'HR resignation requests can only be reviewed by Admin.' });
+    }
 
     const updateData = { status };
     if (officialLWD !== undefined) updateData.officialLWD = officialLWD ? new Date(officialLWD) : null;
@@ -159,15 +172,17 @@ router.patch('/:id/withdraw', authenticate, async (req, res) => {
       data: { status: 'Withdrawn' }
     });
 
-    // Notify admins about withdrawal
+    // Notify admins about withdrawal respecting HR -> Admin only rule
     try {
-      const admins = await prisma.employee.findMany({ where: { role: { in: ['admin', 'hr'] } } });
+      const targetRoles = req.user.role === 'hr' ? ['admin'] : ['admin', 'hr'];
+      const admins = await prisma.employee.findMany({ where: { role: { in: targetRoles } } });
       for (const admin of admins) {
+        if (admin.id === req.user.id) continue;
         await prisma.notification.create({
           data: {
             userId: admin.id,
-            title: 'Resignation Withdrawn',
-            message: `Hey Admin! Good news, ${req.user.name || 'An employee'} just withdrew their resignation request.`,
+            title: `${req.user.role === 'hr' ? 'HR ' : ''}Resignation Withdrawn`,
+            message: `${req.user.name || 'An employee'} withdrew their resignation request.`,
             type: 'resignation_withdrawn',
             data: { resignationId: id }
           }

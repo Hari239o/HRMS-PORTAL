@@ -17,6 +17,20 @@ const hasMultiDeviceAccess = (role) => {
   return role === 'admin' || role === 'manager' || role.endsWith('_manager');
 };
 
+/**
+ * Routing rule:
+ * - Employee attendance -> HR + Admin
+ * - HR attendance -> Admin only
+ */
+async function getAttendanceAlertRecipients(actorRole, actorId) {
+  const roleFilter = actorRole === 'hr' ? ['admin'] : ['admin', 'hr'];
+  const recipients = await prisma.employee.findMany({
+    where: { role: { in: roleFilter } },
+    select: { id: true }
+  });
+  return recipients.filter(r => r.id !== actorId);
+}
+
 function getDistance(lat1, lon1, lat2, lon2) {
   const R = 6371e3; 
   const p1 = lat1 * Math.PI / 180;
@@ -131,22 +145,32 @@ router.post('/checkin', authenticate, upload.single('photo'), async (req, res) =
     });
 
     try {
-      const admin = await prisma.employee.findFirst({ where: { role: 'admin' } });
-      if (admin) {
-        const adminId = admin.id;
-        const msgContent = `[Darwin Bot] 🔔 Automated Alert: ${req.user.name} checked in successfully at ${now.toLocaleString({ hour: '2-digit', minute: '2-digit' })} from location: https://maps.google.com/?q=${latitude},${longitude}. Status: ${status}`;
-        
+      const recipients = await getAttendanceAlertRecipients(req.user.role, employeeId);
+      const timeFormatted = now.toLocaleString({ hour: '2-digit', minute: '2-digit' });
+      const msgContent = `[Darwin Bot] 🔔 Automated Alert: ${req.user.name} checked in successfully at ${timeFormatted} from location: https://maps.google.com/?q=${latitude},${longitude}. Status: ${status}`;
+      for (const recipient of recipients) {
+        await prisma.notification.create({
+          data: {
+            userId: recipient.id,
+            title: `${req.user.role === 'hr' ? 'HR ' : ''}Checked In`,
+            message: `${req.user.name} checked in at ${timeFormatted} (${status}).`,
+            type: 'attendance_alert',
+            data: { employeeId, status, date: today, latitude, longitude }
+          }
+        });
         await prisma.message.create({
           data: {
             senderId: 'system_bot',
-            receiverId: adminId,
-            content: msgContent,
-            isRead: false
+            senderName: 'Geonixa Bot',
+            senderRole: 'system',
+            receiverId: recipient.id,
+            conversationId: employeeId,
+            content: msgContent
           }
         });
       }
     } catch (e) {
-      console.error('Failed to send admin notification:', e);
+      console.error('Failed to send attendance check-in alert:', e);
     }
     await prisma.notification.create({ data: { userId: employeeId, title: 'Checked In Successfully', message: `You have checked in at ${now.toLocaleString({ hour: '2-digit', minute: '2-digit' })}. Status: ${status}`, type: 'attendance' } });
     res.status(201).json({ id: newAttendance.id, employeeId, date: today, status });
@@ -229,22 +253,32 @@ router.post('/checkout', authenticate, upload.single('photo'), async (req, res) 
     });
 
     try {
-      const admin = await prisma.employee.findFirst({ where: { role: 'admin' } });
-      if (admin) {
-        const adminId = admin.id;
-        const msgContent = `[Darwin Bot] 🔔 Automated Alert: ${req.user.name} checked out successfully at ${now.toLocaleString({ hour: '2-digit', minute: '2-digit' })} from location: https://maps.google.com/?q=${latitude},${longitude}.`;
-        
+      const recipients = await getAttendanceAlertRecipients(req.user.role, employeeId);
+      const timeFormatted = now.toLocaleString({ hour: '2-digit', minute: '2-digit' });
+      const msgContent = `[Darwin Bot] 🔔 Automated Alert: ${req.user.name} checked out successfully at ${timeFormatted} from location: https://maps.google.com/?q=${latitude},${longitude}.`;
+      for (const recipient of recipients) {
+        await prisma.notification.create({
+          data: {
+            userId: recipient.id,
+            title: `${req.user.role === 'hr' ? 'HR ' : ''}Checked Out`,
+            message: `${req.user.name} checked out at ${timeFormatted} (${finalStatus}).`,
+            type: 'attendance_alert',
+            data: { employeeId, status: finalStatus, date: today, latitude, longitude }
+          }
+        });
         await prisma.message.create({
           data: {
             senderId: 'system_bot',
-            receiverId: adminId,
-            content: msgContent,
-            isRead: false
+            senderName: 'Geonixa Bot',
+            senderRole: 'system',
+            receiverId: recipient.id,
+            conversationId: employeeId,
+            content: msgContent
           }
         });
       }
     } catch (e) {
-      console.error('Failed to send admin notification:', e);
+      console.error('Failed to send attendance check-out alert:', e);
     }
 
     await prisma.notification.create({ data: { userId: employeeId, title: 'Checked Out Successfully', message: `You have checked out at ${now.toLocaleString({ hour: '2-digit', minute: '2-digit' })}. Status: ${finalStatus}. How was your day? We hope you had a great one! Take some rest and see you tomorrow!`, type: 'attendance' } });
@@ -256,8 +290,8 @@ router.post('/checkout', authenticate, upload.single('photo'), async (req, res) 
 });
 
 router.put('/:id/status', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Only admins can modify attendance' });
+  if (req.user.role !== 'admin' && req.user.role !== 'hr') {
+    return res.status(403).json({ error: 'Only HR or Admin can modify attendance' });
   }
   
   const { id } = req.params;
@@ -279,6 +313,11 @@ router.put('/:id/status', authenticate, async (req, res) => {
         employeeId = parts[1];
         date = parts.slice(2).join('-');
       }
+
+      const targetEmp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { role: true } });
+      if (req.user.role !== 'admin' && (employeeId === req.user.id || targetEmp?.role === 'hr' || targetEmp?.role === 'admin')) {
+        return res.status(403).json({ error: 'HR attendance can only be modified by Admin.' });
+      }
       
       const newAttendance = await prisma.attendance.create({
         data: {
@@ -291,6 +330,15 @@ router.put('/:id/status', authenticate, async (req, res) => {
       });
       return res.json({ message: 'Status updated', id: newAttendance.id, status });
     } else {
+      const existingAtt = await prisma.attendance.findUnique({
+        where: { id },
+        include: { employee: { select: { role: true } } }
+      });
+      if (!existingAtt) return res.status(404).json({ error: 'Attendance record not found' });
+      if (req.user.role !== 'admin' && (existingAtt.employeeId === req.user.id || existingAtt.employee?.role === 'hr' || existingAtt.employee?.role === 'admin')) {
+        return res.status(403).json({ error: 'HR attendance can only be modified by Admin.' });
+      }
+
       await prisma.attendance.update({
         where: { id },
         data: { status, adminEdited: true }
@@ -307,21 +355,34 @@ router.get('/', authenticate, async (req, res) => {
   const { role, id } = req.user;
   try {
     let attendance = [];
-        const date45DaysAgo = new Date();
+    const date45DaysAgo = new Date();
     date45DaysAgo.setDate(date45DaysAgo.getDate() - 45);
     const dateString45DaysAgo = date45DaysAgo.toISOString().split('T')[0];
 
-    if (role !== 'admin' && role !== 'hr') {
-      attendance = await prisma.attendance.findMany({
-        where: { employeeId: id, date: { gte: dateString45DaysAgo } },
-        include: { employee: { select: { id: true, name: true, email: true, department: true } } },
-        orderBy: { checkIn: 'desc' }
-      });
-    } else {
+    if (role === 'admin') {
       attendance = await prisma.attendance.findMany({
         where: { date: { gte: dateString45DaysAgo } },
         orderBy: { checkIn: 'desc' },
-        include: { employee: { select: { id: true, name: true, email: true, department: true } } }
+        include: { employee: { select: { id: true, name: true, email: true, department: true, role: true } } }
+      });
+    } else if (role === 'hr') {
+      // HR sees non-HR employees + own personal attendance; HR attendance is managed by Admin only
+      attendance = await prisma.attendance.findMany({
+        where: {
+          date: { gte: dateString45DaysAgo },
+          OR: [
+            { employeeId: id },
+            { employee: { role: { notIn: ['admin', 'hr'] } } }
+          ]
+        },
+        orderBy: { checkIn: 'desc' },
+        include: { employee: { select: { id: true, name: true, email: true, department: true, role: true } } }
+      });
+    } else {
+      attendance = await prisma.attendance.findMany({
+        where: { employeeId: id, date: { gte: dateString45DaysAgo } },
+        include: { employee: { select: { id: true, name: true, email: true, department: true, role: true } } },
+        orderBy: { checkIn: 'desc' }
       });
     }
     
@@ -343,12 +404,15 @@ router.get('/', authenticate, async (req, res) => {
     }
 
     if (role === 'admin' || role === 'hr') {
-      const allEmployees = await prisma.employee.findMany();
+      const empWhere = role === 'admin'
+        ? {}
+        : { OR: [{ id }, { role: { notIn: ['admin', 'hr'] } }] };
+      const allEmployees = await prisma.employee.findMany({ where: empWhere });
       
       const attendanceMap = new Set(attendance.map(a => `${a.employeeId}_${a.date}`));
 
       allEmployees.forEach((emp) => {
-        pastDates.forEach(({ date, isToday, dateTime, weekdayName }) => {
+        pastDates.forEach(({ date, isToday }) => {
           if (isToday && currentTime <= afterOffice) return; 
           
           const key = `${emp.id}_${date}`;
@@ -426,7 +490,7 @@ router.get('/', authenticate, async (req, res) => {
         status: effectiveStatus,
         checkInPhoto: a.checkInPhoto || null,
         checkOutPhoto: a.checkOutPhoto || null,
-        employee: { name: a.employee?.name || 'Unknown', department: a.employee?.department || 'Unknown' },
+        employee: { name: a.employee?.name || 'Unknown', department: a.employee?.department || 'Unknown', role: a.employee?.role || 'employee' },
         checkInLocation: checkInLat != null ? { latitude: checkInLat, longitude: checkInLong } : null,
         checkOutLocation: checkOutLat != null ? { latitude: checkOutLat, longitude: checkOutLong } : null,
         checkInDistance,

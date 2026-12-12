@@ -110,7 +110,7 @@ export default function Attendance() {
 
   if (filterDay && hasAdminAccess(user) && allEmployees.length > 0) {
     const presentIds = new Set(filteredHistory.map(r => r.employeeId));
-    const absentEmployees = allEmployees.filter(emp => !presentIds.has(emp.id) && emp.role !== 'admin');
+    const absentEmployees = allEmployees.filter(emp => !presentIds.has(emp.id) && emp.role !== 'admin' && (isSuperAdmin(user) || emp.role !== 'hr'));
     
     const dummyRecords = absentEmployees.map(emp => ({
       id: `absent_${emp.id}_${filterDay}`,
@@ -167,14 +167,14 @@ export default function Attendance() {
           toast.error(getLocationErrorMessage(err));
         }
       });
-  }, []);
+  }, [user?.id]);
 
   const fetchData = async () => {
     try {
       const res = await api.get(`/api/attendance`);
       setHistory(res.data);
       const today = new Date().toLocaleDateString('en-CA');
-      const todayRec = res.data.find(r => r.date === today);
+      const todayRec = res.data.find(r => r.date === today && (!user?.id || r.employeeId === user.id));
       setTodayRecord(todayRec);
 
       if (user && hasAdminAccess(user)) {
@@ -830,7 +830,7 @@ export default function Attendance() {
                         </span>
                       )}
                     </div>
-                    {hasAdminAccess(user) ? (
+                    {isSuperAdmin(user) || (hasAdminAccess(user) && row.employeeId !== user?.id && row.employee?.role !== 'hr' && row.employee?.role !== 'admin') ? (
                       <select 
                         value={row.status}
                         onChange={(e) => handleStatusChange(row.id, e.target.value)}
@@ -842,7 +842,7 @@ export default function Attendance() {
                         <option value="Weekly Off">Weekly Off</option>
                       </select>
                     ) : (
-                      isMissingCheckout && (
+                      isMissingCheckout && (!user?.id || row.employeeId === user.id) && (
                         <button 
                           onClick={() => { setSelectedAttendanceId(row.id); setRequestModalOpen(true); }}
                           className="px-3 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-xs font-bold transition-colors border border-rose-200"

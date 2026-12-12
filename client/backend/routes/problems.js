@@ -42,22 +42,24 @@ router.post('/', authenticate, upload.single('document'), async (req, res) => {
       });
     }
 
-    // Notify admins about new issue
+    // Route HR issues to Admin only; employee issues go to HR + Admin
     try {
-      const admins = await prisma.employee.findMany({ where: { role: 'admin' } });
-      for (const admin of admins) {
+      const targetRoles = req.user.role === 'hr' ? ['admin'] : ['admin', 'hr'];
+      const recipients = await prisma.employee.findMany({ where: { role: { in: targetRoles } } });
+      for (const recipient of recipients) {
+        if (recipient.id === req.user.id) continue;
         await prisma.notification.create({
           data: {
-            userId: admin.id,
-            title: 'New Helpdesk Issue',
-            message: `Hey Admin! 👋 There's a new task waiting for you at Geonixa. ${req.user.name || 'An employee'} just raised a Helpdesk Issue (${title}). Could you take a look?`,
+            userId: recipient.id,
+            title: `${req.user.role === 'hr' ? 'HR ' : ''}New Helpdesk Issue`,
+            message: `${req.user.name || 'An employee'} raised a Helpdesk Issue (${title}).`,
             type: 'problem_creation',
             data: { problemId: problem.id }
           }
         });
       }
     } catch (err) {
-      console.error('Failed to notify admins of new problem:', err);
+      console.error('Failed to notify recipients of new problem:', err);
     }
 
     res.json({ id: problem.id });
@@ -68,20 +70,25 @@ router.post('/', authenticate, upload.single('document'), async (req, res) => {
 
 router.get('/', authenticate, async (req, res) => {
   try {
+    const employees = await prisma.employee.findMany();
+    const employeesMap = {};
+    employees.forEach(emp => {
+      employeesMap[emp.id] = emp;
+    });
+
     let whereClause = {};
-    if (req.user.role !== 'admin') {
+    if (req.user.role === 'hr') {
+      const visibleIds = employees
+        .filter(emp => emp.id === req.user.id || (emp.role !== 'admin' && emp.role !== 'hr'))
+        .map(emp => emp.id);
+      whereClause.employeeId = { in: visibleIds };
+    } else if (req.user.role !== 'admin') {
       whereClause.employeeId = req.user.id;
     }
 
     const problems = await prisma.problem.findMany({
       where: whereClause,
       orderBy: { createdAt: 'desc' }
-    });
-
-    const employees = await prisma.employee.findMany();
-    const employeesMap = {};
-    employees.forEach(emp => {
-      employeesMap[emp.id] = emp;
     });
 
     const formatted = await Promise.all(problems.map(async p => {
@@ -91,7 +98,7 @@ router.get('/', authenticate, async (req, res) => {
         documentUrl: p.documentUrl ? await generateSignedUrl(p.documentUrl, 60) : null,
         createdAt: p.createdAt.toISOString(),
         updatedAt: p.updatedAt.toISOString(),
-        employee: { name: emp.name || 'Unknown', department: emp.department || 'Unknown', empId: emp.empId || 'UNKN', avatar: emp.avatar ? await generateSignedUrl(emp.avatar, 60 * 24 * 7) : null }
+        employee: { id: emp.id || p.employeeId, role: emp.role || 'employee', name: emp.name || 'Unknown', department: emp.department || 'Unknown', empId: emp.empId || 'UNKN', avatar: emp.avatar ? await generateSignedUrl(emp.avatar, 60 * 24 * 7) : null }
       };
     }));
     res.json(formatted);
@@ -103,6 +110,15 @@ router.get('/', authenticate, async (req, res) => {
 router.put('/:id/status', authenticate, authorize(['admin', 'hr']), async (req, res) => {
   const { status, resolutionNotes } = req.body;
   try {
+    const existingProblem = await prisma.problem.findUnique({ where: { id: req.params.id } });
+    if (!existingProblem) {
+      return res.status(404).json({ error: 'Issue not found' });
+    }
+    const owner = await prisma.employee.findUnique({ where: { id: existingProblem.employeeId }, select: { role: true } });
+    if ((owner?.role === 'hr' || owner?.role === 'admin' || existingProblem.employeeId === req.user.id) && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'HR issues can only be resolved or rejected by Admin.' });
+    }
+
     const updateData = { status };
     if (resolutionNotes) {
       updateData.resolutionNotes = resolutionNotes;
@@ -156,25 +172,27 @@ router.post('/:id/comments', authenticate, async (req, res) => {
       data: { comments: currentComments }
     });
 
-    // Notify the other party
-    if (req.user.role === 'admin') {
+    // Notify the other party respecting HR -> Admin only rule
+    if ((req.user.role === 'admin' || req.user.role === 'hr') && problem.employeeId !== req.user.id) {
       await prisma.notification.create({
         data: {
           userId: problem.employeeId,
           title: 'New Reply on Issue',
-          message: `Hey there! Geonixa Admin just replied to your Helpdesk Issue.`,
+          message: `Geonixa ${req.user.role === 'hr' ? 'HR' : 'Admin'} replied to your Helpdesk Issue.`,
           type: 'problem_comment',
           data: { problemId: problem.id }
         }
       });
     } else {
-      const admins = await prisma.employee.findMany({ where: { role: 'admin' } });
-      for (const admin of admins) {
+      const targetRoles = req.user.role === 'hr' ? ['admin'] : ['admin', 'hr'];
+      const recipients = await prisma.employee.findMany({ where: { role: { in: targetRoles } } });
+      for (const recipient of recipients) {
+        if (recipient.id === req.user.id) continue;
         await prisma.notification.create({
           data: {
-            userId: admin.id,
+            userId: recipient.id,
             title: 'New Reply on Issue',
-            message: `${empName} just replied to their Helpdesk Issue.`,
+            message: `${empName} replied to their Helpdesk Issue.`,
             type: 'problem_comment',
             data: { problemId: problem.id }
           }

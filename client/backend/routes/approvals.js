@@ -46,14 +46,12 @@ function createTimelineEvent(action, user, comment = null, details = {}) {
   };
 }
 
-async function getAdmins() {
-  return await prisma.employee.findMany({ 
-    where: { 
-      role: {
-        in: ['admin', 'hr']
-      }
-    } 
+async function getAdmins(actorRole = 'employee', excludeUserId = null) {
+  const roleFilter = actorRole === 'hr' ? ['admin'] : ['admin', 'hr'];
+  const recipients = await prisma.employee.findMany({
+    where: { role: { in: roleFilter } }
   });
+  return excludeUserId ? recipients.filter(r => r.id !== excludeUserId) : recipients;
 }
 
 router.post('/', authenticate, async (req, res) => {
@@ -109,11 +107,11 @@ router.post('/', authenticate, async (req, res) => {
 
     await createAuditLog({ requestId: request.id, event: 'created', performedBy: req.user.id, performedByName: emp.name, performedByRole: req.user.role, details: { type, title, requestedAmount: request.requestedAmount } });
 
-    const admins = await getAdmins();
+    const admins = await getAdmins(req.user.role, req.user.id);
     for (const admin of admins) {
       await createNotification({
         userId: admin.id,
-        title: 'Approval request submitted',
+        title: `${req.user.role === 'hr' ? 'HR ' : ''}Approval request submitted`,
         message: `Hey! There's a new task waiting for you. ${emp.name || 'An employee'} just submitted a ${type.replace('_', ' ')} request. Could you take a look?`,
         type: 'approval',
         data: { requestId: request.id, requestType: type },
@@ -151,7 +149,14 @@ router.get('/', authenticate, async (req, res) => {
     const { status, type } = req.query;
     
     let whereClause = {};
-    if (req.user.role !== 'admin' && req.user.role !== 'hr') {
+    if (req.user.role === 'hr') {
+      if (req.query.scope === 'mine') {
+        whereClause.requestedBy = req.user.id;
+      } else {
+        // HR management queue sees only non-HR employees; HR's own requests go to Admin only
+        whereClause.requestedByRole = { notIn: ['admin', 'hr'] };
+      }
+    } else if (req.user.role !== 'admin') {
       whereClause.requestedBy = req.user.id;
     }
     if (status) {
@@ -243,7 +248,7 @@ router.post('/:id/comment', authenticate, ownerOrAdmin(async (req) => {
         data: { requestId: request.id, requestType: request.type },
       });
     } else {
-      const admins = await getAdmins();
+      const admins = await getAdmins(request.requestedByRole || req.user.role, req.user.id);
       for (const admin of admins) {
         await createNotification({
           userId: admin.id,
@@ -266,6 +271,12 @@ async function updateRequestStatus(requestId, status, performedBy, performedByNa
   const request = await prisma.approval.findUnique({ where: { id: requestId } });
   if (!request) {
     throw new Error('Request not found');
+  }
+
+  if (['approved', 'rejected', 'changes_requested'].includes(status) && (request.requestedByRole === 'hr' || request.requestedByRole === 'admin') && performedByRole !== 'admin') {
+    const err = new Error('HR requests can only be reviewed by Admin.');
+    err.statusCode = 403;
+    throw err;
   }
 
   const actor = { id: performedBy, name: performedByName, role: performedByRole };
@@ -335,7 +346,7 @@ router.post('/:id/approve', authenticate, authorize(['admin', 'hr']), async (req
 
     res.json({ request: updatedRequest });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
 });
 
@@ -358,7 +369,7 @@ router.post('/:id/reject', authenticate, authorize(['admin', 'hr']), async (req,
 
     res.json({ request: updatedRequest });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
 });
 
@@ -381,7 +392,7 @@ router.post('/:id/request-changes', authenticate, authorize(['admin', 'hr']), as
 
     res.json({ request: updatedRequest });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
 });
 
