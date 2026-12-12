@@ -69,8 +69,11 @@ model Attendance {
   checkInLongitude  Float?
   checkOutLatitude  Float?
   checkOutLongitude Float?
-  adminEdited       Boolean  @default(false)
-  status            String   // Present, Absent, Late, On Leave
+  adminEdited       Boolean   @default(false)
+  status            String    // Present, Absent, Late, On Leave
+  hrStatus          String?   // Manual HR cross-check status: Present, Half Day, Absent
+  hrMarkedBy        String?
+  hrMarkedAt        DateTime?
 }
 
 model Leave {

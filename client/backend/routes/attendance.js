@@ -68,7 +68,9 @@ router.post('/checkin', authenticate, upload.single('photo'), async (req, res) =
     const existing = await prisma.attendance.findFirst({
       where: { employeeId, date: today }
     });
-    if (existing) return res.status(400).json({ error: 'Already checked in today' });
+    if (existing && existing.checkInLatitude != null) {
+      return res.status(400).json({ error: 'Already checked in today' });
+    }
 
     if (!latitude || !longitude) {
       return res.status(400).json({ error: 'Geolocation data required to verify office presence.' });
@@ -132,17 +134,28 @@ router.post('/checkin', authenticate, upload.single('photo'), async (req, res) =
       });
     }
 
-    const newAttendance = await prisma.attendance.create({
-      data: {
-        employeeId,
-        date: today,
-        checkIn: now.toJSDate(),
-        checkInPhoto: gcsPath,
-        checkInLatitude: parseFloat(latitude),
-        checkInLongitude: parseFloat(longitude),
-        status
-      }
-    });
+    const newAttendance = existing
+      ? await prisma.attendance.update({
+          where: { id: existing.id },
+          data: {
+            checkIn: now.toJSDate(),
+            checkInPhoto: gcsPath,
+            checkInLatitude: parseFloat(latitude),
+            checkInLongitude: parseFloat(longitude),
+            status
+          }
+        })
+      : await prisma.attendance.create({
+          data: {
+            employeeId,
+            date: today,
+            checkIn: now.toJSDate(),
+            checkInPhoto: gcsPath,
+            checkInLatitude: parseFloat(latitude),
+            checkInLongitude: parseFloat(longitude),
+            status
+          }
+        });
 
     try {
       const recipients = await getAttendanceAlertRecipients(req.user.role, employeeId);
@@ -311,14 +324,40 @@ router.post('/manual', authenticate, async (req, res) => {
 
     const existing = await prisma.attendance.findFirst({ where: { employeeId, date } });
     if (existing) {
-      if (req.user.role !== 'admin') {
-        return res.status(403).json({ error: 'Attendance has already been taken and is locked. Only Admin can change it.' });
+      const legacyManualMarked = Boolean(existing.adminEdited && existing.checkInLatitude == null);
+      const alreadyHrMarked = Boolean(existing.hrStatus) || legacyManualMarked;
+
+      if (alreadyHrMarked && req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'HR manual attendance is already marked and locked. Only Admin can change it.' });
       }
+
+      if (req.user.role === 'admin') {
+        const updateData = {
+          hrStatus: status,
+          hrMarkedBy: req.user.name || req.user.id,
+          hrMarkedAt: new Date(),
+          adminEdited: true
+        };
+        if (existing.checkInLatitude == null) {
+          updateData.status = status;
+        }
+        const updated = await prisma.attendance.update({
+          where: { id: existing.id },
+          data: updateData
+        });
+        return res.json({ message: 'Attendance updated by Admin', record: updated });
+      }
+
+      // Employee already punched in by app GPS; HR marks independent HR cross-check status ONCE
       const updated = await prisma.attendance.update({
         where: { id: existing.id },
-        data: { status, adminEdited: true }
+        data: {
+          hrStatus: status,
+          hrMarkedBy: req.user.name || req.user.id,
+          hrMarkedAt: new Date()
+        }
       });
-      return res.json({ message: 'Attendance updated by Admin', record: updated });
+      return res.json({ message: 'HR manual attendance saved & locked', record: updated });
     }
 
     const today = DateTime.now().setZone('Asia/Kolkata').toISODate();
@@ -331,6 +370,9 @@ router.post('/manual', authenticate, async (req, res) => {
         employeeId,
         date,
         status,
+        hrStatus: status,
+        hrMarkedBy: req.user.name || req.user.id,
+        hrMarkedAt: new Date(),
         checkIn: checkInDate,
         adminEdited: true
       }

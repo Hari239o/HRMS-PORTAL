@@ -205,23 +205,34 @@ router.get('/taskbox-attendance', authenticate, authorize(['admin', 'hr']), asyn
 
     const records = recordsRaw.map(r => {
       const hasPunchIn = Boolean(r.checkInLatitude !== null && r.checkInLatitude !== undefined);
-      const isManual = !hasPunchIn && Boolean(r.adminEdited);
+      const legacyManualOnly = Boolean(!hasPunchIn && r.adminEdited && !r.hrStatus);
+      const employeeStatus = hasPunchIn
+        ? r.status
+        : (!r.adminEdited ? r.status : 'Not Punched');
+      const hrStatus = r.hrStatus || (legacyManualOnly ? r.status : null);
+      const hrLocked = Boolean(hrStatus);
+      const isMismatch = Boolean(hrStatus && hasPunchIn && hrStatus !== employeeStatus);
+
       let durationMinutes = 0;
-      if (r.checkIn && r.checkOut) {
+      if (hasPunchIn && r.checkIn && r.checkOut) {
         durationMinutes = Math.max(0, Math.round((new Date(r.checkOut).getTime() - new Date(r.checkIn).getTime()) / 60000));
-      } else if (r.checkIn && hasPunchIn && r.date === today) {
+      } else if (hasPunchIn && r.checkIn && r.date === today) {
         durationMinutes = Math.max(0, Math.round((Date.now() - new Date(r.checkIn).getTime()) / 60000));
       }
       return {
         id: r.id,
         employeeId: r.employeeId,
         date: r.date,
-        status: r.status,
-        checkIn: hasPunchIn ? r.checkIn : (!isManual ? r.checkIn : null),
-        checkOut: r.checkOut || null,
+        status: employeeStatus,
+        employeeStatus,
+        hrStatus,
+        hrMarkedBy: r.hrMarkedBy || null,
+        hrMarkedAt: r.hrMarkedAt || null,
+        hrLocked,
+        isMismatch,
+        checkIn: hasPunchIn ? r.checkIn : null,
+        checkOut: hasPunchIn ? (r.checkOut || null) : null,
         hasPunchIn,
-        isManual,
-        isLocked: true,
         durationMinutes
       };
     });
@@ -292,7 +303,7 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
       const attByDate = new Map(empAttendance.map(a => [a.date, a]));
       const holidayByDate = new Map(holidaysRaw.map(h => [h.date.toISOString().split('T')[0], h.name]));
       const rows = [];
-      let presentCnt = 0, halfCnt = 0, absentCnt = 0, totalMins = 0;
+      let empPresentCnt = 0, empHalfCnt = 0, hrPresentCnt = 0, hrHalfCnt = 0, hrAbsentCnt = 0, mismatchCnt = 0, totalMins = 0;
 
       for (let d = 1; d <= startDt.daysInMonth; d++) {
         const dt = startDt.set({ day: d });
@@ -301,38 +312,64 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
         const holidayName = holidayByDate.get(dateStr);
         const onLeave = leavesRaw.find(l => dateStr >= l.fromDate.toISOString().split('T')[0] && dateStr <= l.toDate.toISOString().split('T')[0]);
 
-        let status = 'Not Marked';
+        let empStatus = 'Not Punched';
+        let hrStatusStr = 'Pending';
+        let crossCheck = '--';
         let checkInStr = '--';
         let checkOutStr = '--';
         let hoursStr = '0.00';
 
         if (rec) {
-          status = rec.status;
           const hasPunchIn = Boolean(rec.checkInLatitude !== null && rec.checkInLatitude !== undefined);
+          empStatus = hasPunchIn ? rec.status : (!rec.adminEdited ? rec.status : 'Not Punched');
+          const manualStatus = rec.hrStatus || (rec.adminEdited && !hasPunchIn ? rec.status : null);
+          hrStatusStr = manualStatus || 'Pending';
+
           checkInStr = hasPunchIn && rec.checkIn
             ? DateTime.fromJSDate(rec.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a')
-            : (rec.adminEdited ? 'Manual' : (rec.checkIn ? DateTime.fromJSDate(rec.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--'));
-          checkOutStr = rec.checkOut ? DateTime.fromJSDate(rec.checkOut).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--';
-          if (rec.checkIn && rec.checkOut) {
+            : '--';
+          checkOutStr = hasPunchIn && rec.checkOut
+            ? DateTime.fromJSDate(rec.checkOut).setZone('Asia/Kolkata').toFormat('hh:mm a')
+            : '--';
+
+          if (hasPunchIn && rec.checkIn && rec.checkOut) {
             const mins = Math.max(0, Math.round((new Date(rec.checkOut).getTime() - new Date(rec.checkIn).getTime()) / 60000));
             totalMins += mins;
             hoursStr = (mins / 60).toFixed(2);
           }
-          if (status === 'Present' || status === 'Weekly Off (Present)') presentCnt++;
-          else if (status === 'Half Day') halfCnt++;
-          else if (status === 'Absent') absentCnt++;
+
+          if (empStatus === 'Present' || empStatus === 'Weekly Off (Present)') empPresentCnt++;
+          else if (empStatus === 'Half Day') empHalfCnt++;
+
+          if (manualStatus === 'Present') hrPresentCnt++;
+          else if (manualStatus === 'Half Day') hrHalfCnt++;
+          else if (manualStatus === 'Absent') hrAbsentCnt++;
+
+          if (hasPunchIn && manualStatus) {
+            if (empStatus === manualStatus) crossCheck = 'Match';
+            else { crossCheck = 'Mismatch'; mismatchCnt++; }
+          } else if (manualStatus) {
+            crossCheck = 'HR Only';
+          } else if (hasPunchIn) {
+            crossCheck = 'App Only';
+          }
         } else if (holidayName) {
-          status = `Holiday (${holidayName})`;
+          empStatus = `Holiday (${holidayName})`;
+          hrStatusStr = 'Holiday';
         } else if (onLeave) {
-          status = `On Leave (${onLeave.type})`;
+          empStatus = `On Leave (${onLeave.type})`;
+          hrStatusStr = 'On Leave';
         } else if (dt.weekday === 7) {
-          status = 'Sunday';
+          empStatus = 'Sunday';
+          hrStatusStr = 'Sunday';
         }
 
         rows.push({
           date: dateStr,
           day: dt.weekdayShort,
-          status,
+          empStatus,
+          hrStatus: hrStatusStr,
+          crossCheck,
           checkIn: checkInStr,
           checkOut: checkOutStr,
           hours: hoursStr
@@ -343,7 +380,7 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
       const fileBase = `${safeName}_${startDt.toFormat('MMM_yyyy')}`;
 
       if (format === 'pdf') {
-        const doc = new PDFDocument({ size: 'A4', margin: 36 });
+        const doc = new PDFDocument({ size: 'A4', margin: 28 });
         const chunks = [];
         doc.on('data', c => chunks.push(c));
         doc.on('end', () => {
@@ -355,55 +392,59 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
 
         // Clean Geonixa Brand Header
         doc.rect(0, 0, doc.page.width, 6).fill('#ff5a1f');
-        doc.font('Helvetica-Bold').fontSize(18).fillColor('#0f172a').text(`${targetEmp.name} — Attendance Report`, 36, 26);
-        doc.font('Helvetica').fontSize(10).fillColor('#64748b').text(
+        doc.font('Helvetica-Bold').fontSize(17).fillColor('#0f172a').text(`${targetEmp.name} — Attendance & HR Cross-Check`, 28, 22);
+        doc.font('Helvetica').fontSize(9.5).fillColor('#64748b').text(
           `${targetEmp.department || 'Staff'} • ${targetEmp.empId || targetEmp.email} • ${startDt.toFormat('MMMM yyyy')}`,
-          36, 48
+          28, 43
         );
 
         // Summary box
-        doc.roundedRect(36, 70, doc.page.width - 72, 34, 6).fillAndStroke('#f8fafc', '#e2e8f0');
-        doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text(
-          `Present: ${presentCnt}    |    Half Day: ${halfCnt}    |    Absent: ${absentCnt}    |    Logged Hours: ${(totalMins / 60).toFixed(1)}h`,
-          48, 82
+        doc.roundedRect(28, 64, doc.page.width - 56, 36, 6).fillAndStroke('#f8fafc', '#e2e8f0');
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0f172a').text(
+          `App Punched: ${empPresentCnt}P / ${empHalfCnt}H   |   HR Manual: ${hrPresentCnt}P / ${hrHalfCnt}H / ${hrAbsentCnt}A   |   Mismatches: ${mismatchCnt}   |   Hours: ${(totalMins / 60).toFixed(1)}h`,
+          38, 77
         );
 
-        let y = 118;
+        let y = 112;
         const cols = [
-          { label: 'Date', x: 36, w: 80 },
-          { label: 'Day', x: 116, w: 45 },
-          { label: 'Status', x: 161, w: 165 },
-          { label: 'Check In', x: 326, w: 80 },
-          { label: 'Check Out', x: 406, w: 80 },
-          { label: 'Hours', x: 486, w: 70 }
+          { label: 'Date', x: 28, w: 66 },
+          { label: 'Day', x: 94, w: 34 },
+          { label: 'Employee App', x: 128, w: 108 },
+          { label: 'Check In', x: 236, w: 60 },
+          { label: 'Check Out', x: 296, w: 60 },
+          { label: 'Hours', x: 356, w: 42 },
+          { label: 'HR Manual', x: 398, w: 80 },
+          { label: 'Cross-Check', x: 478, w: 88 }
         ];
 
         const drawHeader = (topY) => {
-          doc.rect(36, topY, doc.page.width - 72, 20).fill('#0f172a');
-          doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#ffffff');
-          cols.forEach(c => doc.text(c.label, c.x + 6, topY + 6, { width: c.w - 8 }));
+          doc.rect(28, topY, doc.page.width - 56, 20).fill('#0f172a');
+          doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+          cols.forEach(c => doc.text(c.label, c.x + 4, topY + 6, { width: c.w - 6 }));
         };
 
         drawHeader(y);
         y += 22;
 
         rows.forEach((r, idx) => {
-          if (y > doc.page.height - 50) {
+          if (y > doc.page.height - 45) {
             doc.addPage();
-            y = 36;
+            y = 28;
             drawHeader(y);
             y += 22;
           }
           if (idx % 2 === 1) {
-            doc.rect(36, y - 2, doc.page.width - 72, 18).fill('#f8fafc');
+            doc.rect(28, y - 2, doc.page.width - 56, 18).fill('#f8fafc');
           }
-          doc.font('Helvetica').fontSize(8.5).fillColor('#1e293b');
-          doc.text(r.date, cols[0].x + 6, y + 2, { width: cols[0].w - 8 });
-          doc.text(r.day, cols[1].x + 6, y + 2, { width: cols[1].w - 8 });
-          doc.text(r.status, cols[2].x + 6, y + 2, { width: cols[2].w - 8 });
-          doc.text(r.checkIn, cols[3].x + 6, y + 2, { width: cols[3].w - 8 });
-          doc.text(r.checkOut, cols[4].x + 6, y + 2, { width: cols[4].w - 8 });
-          doc.text(r.hours, cols[5].x + 6, y + 2, { width: cols[5].w - 8 });
+          doc.font('Helvetica').fontSize(8).fillColor('#1e293b');
+          doc.text(r.date, cols[0].x + 4, y + 2, { width: cols[0].w - 6 });
+          doc.text(r.day, cols[1].x + 4, y + 2, { width: cols[1].w - 6 });
+          doc.text(r.empStatus, cols[2].x + 4, y + 2, { width: cols[2].w - 6 });
+          doc.text(r.checkIn, cols[3].x + 4, y + 2, { width: cols[3].w - 6 });
+          doc.text(r.checkOut, cols[4].x + 4, y + 2, { width: cols[4].w - 6 });
+          doc.text(r.hours, cols[5].x + 4, y + 2, { width: cols[5].w - 6 });
+          doc.text(r.hrStatus, cols[6].x + 4, y + 2, { width: cols[6].w - 6 });
+          doc.text(r.crossCheck, cols[7].x + 4, y + 2, { width: cols[7].w - 6 });
           y += 18;
         });
 
@@ -413,17 +454,22 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
 
       const workbook = new ExcelJS.Workbook();
       const sheet = workbook.addWorksheet(startDt.toFormat('MMM yyyy'));
-      sheet.addRow([`${targetEmp.name} (${targetEmp.department || 'Staff'}) - ${startDt.toFormat('MMMM yyyy')}`]).font = { bold: true, size: 13 };
-      sheet.addRow([`Present: ${presentCnt}`, `Half Day: ${halfCnt}`, `Absent: ${absentCnt}`, `Logged Hours: ${(totalMins / 60).toFixed(2)}`]).font = { bold: true };
+      sheet.addRow([`${targetEmp.name} (${targetEmp.department || 'Staff'}) - ${startDt.toFormat('MMMM yyyy')} (Cross-Check Report)`]).font = { bold: true, size: 13 };
+      sheet.addRow([
+        `App Punched: ${empPresentCnt}P / ${empHalfCnt}H`,
+        `HR Manual: ${hrPresentCnt}P / ${hrHalfCnt}H / ${hrAbsentCnt}A`,
+        `Mismatches: ${mismatchCnt}`,
+        `Logged Hours: ${(totalMins / 60).toFixed(2)}`
+      ]).font = { bold: true };
       sheet.addRow([]);
-      const headerRow = sheet.addRow(['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours']);
+      const headerRow = sheet.addRow(['Date', 'Day', 'Employee Taken (App)', 'Check In', 'Check Out', 'Hours', 'HR Manual', 'Cross-Check']);
       headerRow.font = { bold: true };
       headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFF5A1F' } };
       headerRow.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; });
       sheet.columns = [
-        { width: 14 }, { width: 10 }, { width: 24 }, { width: 16 }, { width: 16 }, { width: 12 }
+        { width: 13 }, { width: 8 }, { width: 22 }, { width: 13 }, { width: 13 }, { width: 10 }, { width: 15 }, { width: 14 }
       ];
-      rows.forEach(r => sheet.addRow([r.date, r.day, r.status, r.checkIn, r.checkOut, r.hours]));
+      rows.forEach(r => sheet.addRow([r.date, r.day, r.empStatus, r.checkIn, r.checkOut, r.hours, r.hrStatus, r.crossCheck]));
 
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.xlsx"`);
@@ -479,14 +525,16 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
 
       let y = 56;
       const drawMasterHead = (topY) => {
-        doc.rect(32, topY, doc.page.width - 64, 20).fill('#0f172a');
-        doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
-        doc.text('Employee', 38, topY + 6, { width: 120 });
-        doc.text('Date', 162, topY + 6, { width: 70 });
-        doc.text('Status', 236, topY + 6, { width: 80 });
-        doc.text('Check In', 320, topY + 6, { width: 75 });
-        doc.text('Check Out', 398, topY + 6, { width: 75 });
-        doc.text('Hours', 478, topY + 6, { width: 60 });
+        doc.rect(28, topY, doc.page.width - 56, 20).fill('#0f172a');
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff');
+        doc.text('Employee', 34, topY + 6, { width: 95 });
+        doc.text('Date', 130, topY + 6, { width: 58 });
+        doc.text('App Status', 190, topY + 6, { width: 65 });
+        doc.text('Check In', 258, topY + 6, { width: 55 });
+        doc.text('Check Out', 316, topY + 6, { width: 55 });
+        doc.text('Hours', 374, topY + 6, { width: 38 });
+        doc.text('HR Manual', 414, topY + 6, { width: 65 });
+        doc.text('Cross-Check', 482, topY + 6, { width: 78 });
       };
       drawMasterHead(y);
       y += 22;
@@ -494,22 +542,28 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
       allAttendance.forEach((a, idx) => {
         if (y > doc.page.height - 45) {
           doc.addPage();
-          y = 32;
+          y = 28;
           drawMasterHead(y);
           y += 22;
         }
-        if (idx % 2 === 1) doc.rect(32, y - 2, doc.page.width - 64, 17).fill('#f8fafc');
-        const punchIn = a.checkIn && a.checkInLatitude != null ? DateTime.fromJSDate(a.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a') : (a.adminEdited ? 'Manual' : 'N/A');
-        const punchOut = a.checkOut ? DateTime.fromJSDate(a.checkOut).setZone('Asia/Kolkata').toFormat('hh:mm a') : 'N/A';
-        const hours = (a.checkIn && a.checkOut) ? DateTime.fromJSDate(a.checkOut).diff(DateTime.fromJSDate(a.checkIn), 'hours').hours.toFixed(2) : '0.00';
+        if (idx % 2 === 1) doc.rect(28, y - 2, doc.page.width - 56, 17).fill('#f8fafc');
+        const hasPunch = a.checkInLatitude != null;
+        const empSt = hasPunch ? a.status : (!a.adminEdited ? a.status : 'Not Punched');
+        const hrSt = a.hrStatus || (a.adminEdited && !hasPunch ? a.status : 'Pending');
+        const cross = (hasPunch && hrSt !== 'Pending') ? (empSt === hrSt ? 'Match' : 'Mismatch') : (hrSt !== 'Pending' ? 'HR Only' : 'App Only');
+        const punchIn = hasPunch && a.checkIn ? DateTime.fromJSDate(a.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--';
+        const punchOut = hasPunch && a.checkOut ? DateTime.fromJSDate(a.checkOut).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--';
+        const hours = (hasPunch && a.checkIn && a.checkOut) ? DateTime.fromJSDate(a.checkOut).diff(DateTime.fromJSDate(a.checkIn), 'hours').hours.toFixed(2) : '0.00';
 
-        doc.font('Helvetica').fontSize(8).fillColor('#1e293b');
-        doc.text(a.employee?.name || 'Unknown', 38, y + 2, { width: 120 });
-        doc.text(a.date, 162, y + 2, { width: 70 });
-        doc.text(a.status, 236, y + 2, { width: 80 });
-        doc.text(punchIn, 320, y + 2, { width: 75 });
-        doc.text(punchOut, 398, y + 2, { width: 75 });
-        doc.text(hours, 478, y + 2, { width: 60 });
+        doc.font('Helvetica').fontSize(7.5).fillColor('#1e293b');
+        doc.text(a.employee?.name || 'Unknown', 34, y + 2, { width: 95 });
+        doc.text(a.date, 130, y + 2, { width: 58 });
+        doc.text(empSt, 190, y + 2, { width: 65 });
+        doc.text(punchIn, 258, y + 2, { width: 55 });
+        doc.text(punchOut, 316, y + 2, { width: 55 });
+        doc.text(hours, 374, y + 2, { width: 38 });
+        doc.text(hrSt, 414, y + 2, { width: 65 });
+        doc.text(cross, 482, y + 2, { width: 78 });
         y += 17;
       });
       doc.end();
@@ -520,25 +574,32 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
     const worksheet = workbook.addWorksheet('Attendance');
 
     worksheet.columns = [
-      { header: 'Employee Name', key: 'name', width: 25 },
-      { header: 'Department', key: 'department', width: 20 },
-      { header: 'Date', key: 'date', width: 15 },
-      { header: 'Status', key: 'status', width: 15 },
-      { header: 'Punch In', key: 'punchIn', width: 15 },
-      { header: 'Punch Out', key: 'punchOut', width: 15 },
-      { header: 'Hours at Office', key: 'hours', width: 15 }
+      { header: 'Employee Name', key: 'name', width: 22 },
+      { header: 'Department', key: 'department', width: 16 },
+      { header: 'Date', key: 'date', width: 13 },
+      { header: 'Employee Taken (App)', key: 'empStatus', width: 20 },
+      { header: 'Punch In', key: 'punchIn', width: 13 },
+      { header: 'Punch Out', key: 'punchOut', width: 13 },
+      { header: 'Hours', key: 'hours', width: 10 },
+      { header: 'HR Manual', key: 'hrStatus', width: 15 },
+      { header: 'Cross-Check', key: 'crossCheck', width: 14 }
     ];
     
     // Style header row
     worksheet.getRow(1).font = { bold: true };
-    worksheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD3D3D3' } };
+    worksheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFF5A1F' } };
+    worksheet.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; });
 
     allAttendance.forEach(a => {
-      let punchIn = a.checkIn ? DateTime.fromJSDate(a.checkIn).setZone('Asia/Kolkata').toFormat('HH:mm:ss') : 'N/A';
-      let punchOut = a.checkOut ? DateTime.fromJSDate(a.checkOut).setZone('Asia/Kolkata').toFormat('HH:mm:ss') : 'N/A';
+      const hasPunch = a.checkInLatitude != null;
+      const empSt = hasPunch ? a.status : (!a.adminEdited ? a.status : 'Not Punched');
+      const hrSt = a.hrStatus || (a.adminEdited && !hasPunch ? a.status : 'Pending');
+      const crossCheck = (hasPunch && hrSt !== 'Pending') ? (empSt === hrSt ? 'Match' : 'Mismatch') : (hrSt !== 'Pending' ? 'HR Only' : 'App Only');
+      let punchIn = hasPunch && a.checkIn ? DateTime.fromJSDate(a.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--';
+      let punchOut = hasPunch && a.checkOut ? DateTime.fromJSDate(a.checkOut).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--';
       let hours = '0.00';
       
-      if (a.checkIn && a.checkOut) {
+      if (hasPunch && a.checkIn && a.checkOut) {
         const diff = DateTime.fromJSDate(a.checkOut).diff(DateTime.fromJSDate(a.checkIn), 'hours');
         hours = diff.hours.toFixed(2);
       }
@@ -547,10 +608,12 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
         name: a.employee?.name || 'Unknown',
         department: a.employee?.department || 'Unknown',
         date: a.date,
-        status: a.status,
+        empStatus: empSt,
         punchIn,
         punchOut,
-        hours
+        hours,
+        hrStatus: hrSt,
+        crossCheck
       });
     });
 

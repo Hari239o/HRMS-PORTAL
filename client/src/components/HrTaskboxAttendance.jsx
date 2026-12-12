@@ -190,14 +190,14 @@ export default function HrTaskboxAttendance({ user }) {
     );
   });
 
-  // Stats for active date in Daily Roster
-  let dayPresent = 0, dayHalf = 0, dayAbsent = 0, dayPending = 0;
+  // Stats for active date in Daily Roster (App vs HR Manual cross-check)
+  let dayAppPunched = 0, dayHrMarked = 0, dayHrPending = 0, dayMismatch = 0;
   filteredEmployees.forEach(emp => {
     const rec = getRecordFor(emp.id, selectedDate);
-    if (!rec) dayPending++;
-    else if (rec.status === 'Present' || rec.status === 'Weekly Off (Present)') dayPresent++;
-    else if (rec.status === 'Half Day') dayHalf++;
-    else if (rec.status === 'Absent') dayAbsent++;
+    if (rec?.hasPunchIn) dayAppPunched++;
+    if (rec?.hrStatus) dayHrMarked++;
+    else dayHrPending++;
+    if (rec?.isMismatch) dayMismatch++;
   });
 
   // ======================== SELECTED EMPLOYEE MONTHLY CALENDAR VIEW ========================
@@ -210,29 +210,33 @@ export default function HrTaskboxAttendance({ user }) {
       end: endOfWeek(monthEnd)
     });
 
-    let empPresent = 0, empHalf = 0, empAbsent = 0, empTotalMins = 0;
+    let appPresent = 0, appHalf = 0, hrCount = 0, mismatchCount = 0, empTotalMins = 0;
     const empDayRows = monthDays.map(md => {
       const rec = getRecordFor(emp.id, md.dateStr);
       const holiday = holidayMap.get(md.dateStr);
       const leave = getLeaveFor(emp.id, md.dateStr);
-      const effectiveStatus = rec
-        ? rec.status
+      const appStatus = rec
+        ? rec.employeeStatus
         : holiday
           ? 'Holiday'
           : leave
             ? 'On Leave'
             : md.weekdayShort === 'Sun'
               ? 'Sunday'
-              : 'Not Marked';
+              : 'Not Punched';
+      const hrStatus = rec?.hrStatus || null;
 
       if (rec) {
-        if (rec.status === 'Present' || rec.status === 'Weekly Off (Present)') empPresent++;
-        else if (rec.status === 'Half Day') empHalf++;
-        else if (rec.status === 'Absent') empAbsent++;
+        if (rec.hasPunchIn) {
+          if (rec.employeeStatus === 'Present' || rec.employeeStatus === 'Weekly Off (Present)') appPresent++;
+          else if (rec.employeeStatus === 'Half Day') appHalf++;
+        }
+        if (rec.hrStatus) hrCount++;
+        if (rec.isMismatch) mismatchCount++;
         empTotalMins += rec.durationMinutes || 0;
       }
 
-      return { ...md, rec, holiday, leave, effectiveStatus };
+      return { ...md, rec, holiday, leave, appStatus, hrStatus };
     });
 
     const displayedRows = calendarDayFilter
@@ -299,16 +303,16 @@ export default function HrTaskboxAttendance({ user }) {
 
           <div className="grid grid-cols-4 gap-px bg-slate-100 rounded-xl overflow-hidden border border-slate-100">
             <div className="bg-white py-2 px-1 text-center">
-              <p className="text-sm font-black text-slate-900 tabular-nums">{empPresent}</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Present</p>
+              <p className="text-sm font-black text-slate-900 tabular-nums">{appPresent + appHalf}</p>
+              <p className="text-[10px] font-bold text-slate-400 uppercase">App Punched</p>
             </div>
             <div className="bg-white py-2 px-1 text-center">
-              <p className="text-sm font-black text-slate-900 tabular-nums">{empHalf}</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Half Day</p>
+              <p className="text-sm font-black text-slate-900 tabular-nums">{hrCount}</p>
+              <p className="text-[10px] font-bold text-slate-400 uppercase">HR Marked</p>
             </div>
             <div className="bg-white py-2 px-1 text-center">
-              <p className="text-sm font-black text-slate-900 tabular-nums">{empAbsent}</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Absent</p>
+              <p className={`text-sm font-black tabular-nums ${mismatchCount > 0 ? 'text-rose-600' : 'text-slate-900'}`}>{mismatchCount}</p>
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Mismatch</p>
             </div>
             <div className="bg-white py-2 px-1 text-center">
               <p className="text-sm font-black text-slate-900 tabular-nums">{formatDurationLabel(empTotalMins)}</p>
@@ -349,14 +353,18 @@ export default function HrTaskboxAttendance({ user }) {
 
               let dotColor = '';
               let cellBg = 'bg-slate-50 text-slate-700 hover:bg-slate-100';
+              const calPrimaryStatus = rec ? (rec.hrStatus || rec.employeeStatus) : null;
               if (rec) {
-                if (rec.status === 'Present' || rec.status === 'Weekly Off (Present)') {
+                if (rec.isMismatch) {
+                  dotColor = 'bg-rose-500';
+                  cellBg = 'bg-rose-50/80 text-rose-900 border-rose-200';
+                } else if (calPrimaryStatus === 'Present' || calPrimaryStatus === 'Weekly Off (Present)') {
                   dotColor = 'bg-emerald-500';
                   cellBg = 'bg-emerald-50/80 text-emerald-900 border-emerald-200';
-                } else if (rec.status === 'Half Day') {
+                } else if (calPrimaryStatus === 'Half Day') {
                   dotColor = 'bg-amber-500';
                   cellBg = 'bg-amber-50/80 text-amber-900 border-amber-200';
-                } else if (rec.status === 'Absent') {
+                } else if (calPrimaryStatus === 'Absent') {
                   dotColor = 'bg-rose-500';
                   cellBg = 'bg-rose-50/80 text-rose-900 border-rose-200';
                 }
@@ -384,11 +392,12 @@ export default function HrTaskboxAttendance({ user }) {
           </div>
         </div>
 
-        {/* Date-Wise Timeline Cards (Image 2 Pattern in Geonixa Light Theme) */}
+        {/* Date-Wise Timeline Cards (Image 2 Pattern with App vs HR Cross-Check) */}
         <div className="space-y-3">
           {displayedRows.map(row => {
             const pct = Math.min(100, Math.round(((row.rec?.durationMinutes || 0) / 480) * 100));
-            const isLockedForHr = Boolean(row.rec) && !adminUser;
+            const isHrMarked = Boolean(row.hrStatus);
+            const isLockedForHr = isHrMarked && !adminUser;
             const actionKey = `${emp.id}_${row.dateStr}`;
             const isBusy = submittingKey === actionKey;
 
@@ -399,7 +408,7 @@ export default function HrTaskboxAttendance({ user }) {
                   <div>
                     <p className="text-[11px] font-black text-slate-900">{String(row.dayNum).padStart(2, '0')} {row.weekdayShort}</p>
                     <p className="text-[10px] font-semibold text-slate-500 tabular-nums mt-0.5">
-                      {row.rec?.checkIn ? formatShortTime(row.rec.checkIn) : (row.rec?.isManual ? 'Manual' : '--:--')}
+                      {row.rec?.checkIn ? formatShortTime(row.rec.checkIn) : '--:--'}
                     </p>
                   </div>
                   <div className="w-px flex-1 border-l-2 border-dashed border-slate-200 my-1" />
@@ -408,30 +417,38 @@ export default function HrTaskboxAttendance({ user }) {
                   </p>
                 </div>
 
-                {/* Right Notched Status Card */}
+                {/* Right Notched Cross-Check Card */}
                 <div className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-                  {/* Top Status Strip + Shift % Bar */}
-                  <div className="px-3.5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-2">
-                    <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border ${getStatusBadgeClass(row.effectiveStatus)}`}>
-                      {row.effectiveStatus}
-                    </span>
+                  {/* Top Dual Cross-Check Header */}
+                  <div className="px-3.5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${getStatusBadgeClass(row.appStatus)}`}>
+                        App: {row.appStatus}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${getStatusBadgeClass(row.hrStatus || 'Pending')}`}>
+                        HR: {row.hrStatus || 'Pending'}
+                      </span>
+                      {row.rec?.hasPunchIn && row.hrStatus && (
+                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${row.rec.isMismatch ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                          {row.rec.isMismatch ? 'Mismatch' : 'Match'}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
-                      <div className="w-16 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div className="w-12 h-1.5 rounded-full bg-slate-200 overflow-hidden">
                         <div className="h-full rounded-full bg-[#ff5a1f]" style={{ width: `${pct}%` }} />
                       </div>
                       <span className="text-[10px] font-bold text-slate-500 tabular-nums">{pct}%</span>
                     </div>
                   </div>
 
-                  {/* Card Body + Manual Take / Lock */}
+                  {/* Card Body + Manual HR Cross-Check Controls */}
                   <div className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div>
                       <p className="text-xs font-bold text-slate-900">
-                        {row.rec
-                          ? (row.rec.hasPunchIn
-                              ? `Checked In ${formatShortTime(row.rec.checkIn)}${row.rec.checkOut ? ` • Out ${formatShortTime(row.rec.checkOut)}` : ''}`
-                              : `Marked ${row.rec.status} Manually`)
-                          : (row.holiday ? row.holiday.name : row.leave ? `${row.leave.type} Approved` : 'No Attendance Marked')}
+                        {row.rec?.hasPunchIn
+                          ? `GPS In ${formatShortTime(row.rec.checkIn)}${row.rec.checkOut ? ` • Out ${formatShortTime(row.rec.checkOut)}` : ''}`
+                          : (row.holiday ? row.holiday.name : row.leave ? `${row.leave.type} Approved` : 'No Employee GPS Punch')}
                       </p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
                         {row.rec?.durationMinutes ? `Worked ${formatDurationLabel(row.rec.durationMinutes)}` : row.dateStr}
@@ -440,12 +457,12 @@ export default function HrTaskboxAttendance({ user }) {
 
                     {isLockedForHr ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-semibold w-max">
-                        <Lock size={11} /> Locked • Admin Only
+                        <Lock size={11} /> HR: {row.hrStatus} • Locked
                       </span>
-                    ) : (!row.rec || adminUser) && (
+                    ) : (
                       <div className="flex items-center gap-1.5 shrink-0">
                         {['Present', 'Half Day', 'Absent'].map(st => {
-                          const active = row.rec?.status === st;
+                          const active = row.hrStatus === st;
                           return (
                             <button
                               key={st}
@@ -556,16 +573,18 @@ export default function HrTaskboxAttendance({ user }) {
               className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-[#ff5a1f]"
             />
           </div>
-          <div className="flex items-center gap-2 text-[11px] font-bold text-slate-600 shrink-0 tabular-nums">
-            <span className="px-2 py-1 rounded-lg bg-white border border-slate-200">{dayPresent} P</span>
-            <span className="px-2 py-1 rounded-lg bg-white border border-slate-200">{dayHalf} H</span>
-            <span className="px-2 py-1 rounded-lg bg-white border border-slate-200">{dayAbsent} A</span>
-            <span className="px-2 py-1 rounded-lg bg-orange-50 text-[#ff5a1f] border border-orange-200">{dayPending} Pending</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-600 shrink-0 tabular-nums">
+            <span className="px-2 py-1 rounded-lg bg-white border border-slate-200">{dayAppPunched} App In</span>
+            <span className="px-2 py-1 rounded-lg bg-white border border-slate-200">{dayHrMarked} HR Marked</span>
+            <span className="px-2 py-1 rounded-lg bg-orange-50 text-[#ff5a1f] border border-orange-200">{dayHrPending} HR Pending</span>
+            {dayMismatch > 0 && (
+              <span className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">{dayMismatch} Mismatch</span>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Image 2 Vertical Time-Rail + Employee Profile Cards */}
+      {/* Image 2 Vertical Time-Rail + Employee Cross-Check Profile Cards */}
       {loading ? (
         <div className="space-y-3 animate-pulse">
           {[1, 2, 3].map(i => (
@@ -582,16 +601,17 @@ export default function HrTaskboxAttendance({ user }) {
             const rec = getRecordFor(emp.id, selectedDate);
             const leave = getLeaveFor(emp.id, selectedDate);
             const holiday = holidayMap.get(selectedDate);
-            const displayStatus = rec
-              ? rec.status
+            const appStatus = rec
+              ? rec.employeeStatus
               : leave
                 ? 'On Leave'
                 : holiday
                   ? 'Holiday'
-                  : 'Not Marked';
+                  : 'Not Punched';
+            const hrStatus = rec?.hrStatus || null;
 
             const pct = Math.min(100, Math.round(((rec?.durationMinutes || 0) / 480) * 100));
-            const isLockedForHr = Boolean(rec) && !adminUser;
+            const isLockedForHr = Boolean(hrStatus) && !adminUser;
             const actionKey = `${emp.id}_${selectedDate}`;
             const isBusy = submittingKey === actionKey;
 
@@ -602,7 +622,7 @@ export default function HrTaskboxAttendance({ user }) {
                   <div>
                     <span className="text-[9px] font-bold uppercase text-slate-400 block">IN</span>
                     <span className="text-[11px] font-bold text-slate-800 tabular-nums">
-                      {rec?.checkIn ? formatShortTime(rec.checkIn) : (rec?.isManual ? 'Manual' : '--:--')}
+                      {rec?.checkIn ? formatShortTime(rec.checkIn) : '--:--'}
                     </span>
                   </div>
                   <div className="w-px flex-1 border-l-2 border-dashed border-slate-200 my-1.5" />
@@ -614,25 +634,26 @@ export default function HrTaskboxAttendance({ user }) {
                   </div>
                 </div>
 
-                {/* Right Card (Notched Top Status Bar + Clickable Profile + Manual Lock Controls) */}
+                {/* Right Card (Dual App + HR Cross-Check Status + Clickable Profile + Manual Action) */}
                 <div className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:border-orange-200 transition-all overflow-hidden">
-                  {/* Top Tabbed Status Bar */}
-                  <div className="px-3.5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border shrink-0 ${getStatusBadgeClass(displayStatus)}`}>
-                        {displayStatus}
+                  {/* Top Tabbed Dual Cross-Check Header */}
+                  <div className="px-3.5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border shrink-0 ${getStatusBadgeClass(appStatus)}`}>
+                        App: {appStatus}
                       </span>
-                      <div className="w-6 h-6 rounded-full bg-orange-100 text-[#ff5a1f] flex items-center justify-center text-[10px] font-black overflow-hidden ring-2 ring-white shrink-0">
-                        {emp.avatar ? (
-                          <img src={emp.avatar} alt={emp.name} className="w-full h-full object-cover" />
-                        ) : (
-                          emp.name.charAt(0).toUpperCase()
-                        )}
-                      </div>
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border shrink-0 ${getStatusBadgeClass(hrStatus || 'Pending')}`}>
+                        HR: {hrStatus || 'Pending'}
+                      </span>
+                      {rec?.hasPunchIn && hrStatus && (
+                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${rec.isMismatch ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                          {rec.isMismatch ? 'Mismatch' : 'Match'}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <div className="w-14 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div className="w-12 h-1.5 rounded-full bg-slate-200 overflow-hidden">
                         <div className="h-full rounded-full bg-[#ff5a1f]" style={{ width: `${pct}%` }} />
                       </div>
                       <span className="text-[10px] font-bold text-slate-500 tabular-nums">{pct}%</span>
@@ -645,8 +666,12 @@ export default function HrTaskboxAttendance({ user }) {
                     className="p-3.5 cursor-pointer hover:bg-slate-50/50 transition-colors flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                        <UserCheck size={18} />
+                      <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 overflow-hidden font-black text-sm">
+                        {emp.avatar ? (
+                          <img src={emp.avatar} alt={emp.name} className="w-full h-full object-cover" />
+                        ) : (
+                          emp.name.charAt(0).toUpperCase()
+                        )}
                       </div>
                       <div className="min-w-0">
                         <h3 className="text-sm font-black text-slate-900 truncate">{emp.name}</h3>
@@ -660,24 +685,24 @@ export default function HrTaskboxAttendance({ user }) {
                     </span>
                   </div>
 
-                  {/* Manual Attendance Action Strip */}
+                  {/* HR Manual Cross-Check Action Strip */}
                   <div className="px-3.5 py-2.5 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-2">
                     {isLockedForHr ? (
                       <div className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-500">
                         <span className="inline-flex items-center gap-1.5">
                           <Lock size={12} className="text-slate-400" />
-                          Taken ({rec.status}) — Locked for HR
+                          HR Marked ({hrStatus}) — Locked
                         </span>
                         <span className="text-[10px] text-slate-400">Admin can edit</span>
                       </div>
                     ) : (
                       <>
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
-                          {rec ? 'Admin Override' : 'Mark Manual'}
+                          {hrStatus ? 'Admin Edit' : 'HR Manual'}
                         </span>
                         <div className="grid grid-cols-3 gap-1.5 flex-1 max-w-[230px]">
                           {['Present', 'Half Day', 'Absent'].map(st => {
-                            const active = rec?.status === st;
+                            const active = hrStatus === st;
                             return (
                               <button
                                 key={st}
