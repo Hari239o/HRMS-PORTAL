@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { CheckCircle, Clock, Calendar, Users, Target, Save, AlertTriangle, TrendingUp, X, Edit3 } from 'lucide-react';
 import { hasAdminAccess, isSuperAdmin } from '@/utils/rbac';
 import ApprovalsPage from '../approvals/page';
+import HrTaskboxAttendance from '@/components/HrTaskboxAttendance';
 
 export default function TaskBoxPage() {
   const { user } = useAuth();
@@ -29,11 +30,15 @@ export default function TaskBoxPage() {
   // Employee state
   const [myTask, setMyTask] = useState(null);
   const [hrTaskView, setHrTaskView] = useState('employees'); // 'employees' | 'mine'
+  const [deskSubTab, setDeskSubTab] = useState('attendance'); // 'attendance' | 'targets'
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const viewParam = new URLSearchParams(window.location.search).get('view');
+      const params = new URLSearchParams(window.location.search);
+      const viewParam = params.get('view');
+      const tabParam = params.get('tab');
       if (viewParam === 'mine' || viewParam === 'employees') setHrTaskView(viewParam);
+      if (tabParam === 'targets' || tabParam === 'attendance') setDeskSubTab(tabParam);
     }
   }, []);
 
@@ -113,17 +118,41 @@ export default function TaskBoxPage() {
 
   if (hasAdminAccess(user) && !(user?.role === 'hr' && hrTaskView === 'mine')) {
     return (
-      <div className="max-w-4xl mx-auto space-y-6">
-        {user?.role === 'hr' && (
-          <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 max-w-sm">
-            <button type="button" onClick={() => setHrTaskView('employees')} className="py-2 px-3 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm">
-              Employee Task Box
+      <div className="max-w-4xl mx-auto space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          {user?.role === 'hr' && (
+            <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 w-full sm:w-auto sm:min-w-[260px]">
+              <button type="button" onClick={() => setHrTaskView('employees')} className="py-2 px-3 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm">
+                HR Desk Task Box
+              </button>
+              <button type="button" onClick={() => setHrTaskView('mine')} className="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900">
+                My Task Box
+              </button>
+            </div>
+          )}
+
+          <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 gap-1 w-full sm:w-auto sm:min-w-[260px]">
+            <button
+              type="button"
+              onClick={() => setDeskSubTab('attendance')}
+              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${deskSubTab === 'attendance' ? 'bg-[#ff5a1f] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Daily Attendance
             </button>
-            <button type="button" onClick={() => setHrTaskView('mine')} className="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900">
-              My Task Box
+            <button
+              type="button"
+              onClick={() => setDeskSubTab('targets')}
+              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${deskSubTab === 'targets' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Team Targets
             </button>
           </div>
-        )}
+        </div>
+
+        {deskSubTab === 'attendance' ? (
+          <HrTaskboxAttendance user={user} />
+        ) : (
+        <>
         <div className="flex items-center gap-3 mb-6">
           <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center">
             <Target size={24} />
@@ -477,6 +506,9 @@ export default function TaskBoxPage() {
               </div>
             </div>
           </div>
+        )}
+
+        </>
         )}
 
       </div>

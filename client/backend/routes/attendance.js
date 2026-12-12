@@ -289,6 +289,60 @@ router.post('/checkout', authenticate, upload.single('photo'), async (req, res) 
   }
 });
 
+router.post('/manual', authenticate, async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'hr') {
+    return res.status(403).json({ error: 'Only HR or Admin can record manual attendance' });
+  }
+
+  const { employeeId, date, status } = req.body;
+  if (!employeeId || !date || !['Present', 'Half Day', 'Absent'].includes(status)) {
+    return res.status(400).json({ error: 'Valid employeeId, date (YYYY-MM-DD), and status (Present, Half Day, Absent) are required' });
+  }
+
+  try {
+    const targetEmp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { id: true, name: true, role: true } });
+    if (!targetEmp) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
+    if (req.user.role !== 'admin' && (employeeId === req.user.id || targetEmp.role === 'hr' || targetEmp.role === 'admin')) {
+      return res.status(403).json({ error: 'HR attendance can only be managed by Admin.' });
+    }
+
+    const existing = await prisma.attendance.findFirst({ where: { employeeId, date } });
+    if (existing) {
+      if (req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'Attendance has already been taken and is locked. Only Admin can change it.' });
+      }
+      const updated = await prisma.attendance.update({
+        where: { id: existing.id },
+        data: { status, adminEdited: true }
+      });
+      return res.json({ message: 'Attendance updated by Admin', record: updated });
+    }
+
+    const today = DateTime.now().setZone('Asia/Kolkata').toISODate();
+    const checkInDate = date === today
+      ? DateTime.now().setZone('Asia/Kolkata').toJSDate()
+      : DateTime.fromISO(date, { zone: 'Asia/Kolkata' }).set({ hour: 11, minute: 0, second: 0, millisecond: 0 }).toJSDate();
+
+    const created = await prisma.attendance.create({
+      data: {
+        employeeId,
+        date,
+        status,
+        checkIn: checkInDate,
+        adminEdited: true
+      }
+    });
+
+    return res.status(201).json({ message: 'Attendance marked and locked', record: created });
+  } catch (err) {
+    console.error('Manual Attendance Error:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 router.put('/:id/status', authenticate, async (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'hr') {
     return res.status(403).json({ error: 'Only HR or Admin can modify attendance' });
@@ -318,13 +372,25 @@ router.put('/:id/status', authenticate, async (req, res) => {
       if (req.user.role !== 'admin' && (employeeId === req.user.id || targetEmp?.role === 'hr' || targetEmp?.role === 'admin')) {
         return res.status(403).json({ error: 'HR attendance can only be modified by Admin.' });
       }
+
+      const alreadyExists = await prisma.attendance.findFirst({ where: { employeeId, date } });
+      if (alreadyExists) {
+        if (req.user.role !== 'admin') {
+          return res.status(403).json({ error: 'Attendance already taken and locked. Only Admin can change it.' });
+        }
+        await prisma.attendance.update({
+          where: { id: alreadyExists.id },
+          data: { status, adminEdited: true }
+        });
+        return res.json({ message: 'Status updated', id: alreadyExists.id, status });
+      }
       
       const newAttendance = await prisma.attendance.create({
         data: {
           employeeId,
           date,
           status,
-          checkIn: new Date(),
+          checkIn: DateTime.fromISO(date, { zone: 'Asia/Kolkata' }).set({ hour: 11, minute: 0, second: 0 }).toJSDate(),
           adminEdited: true
         }
       });
@@ -335,8 +401,9 @@ router.put('/:id/status', authenticate, async (req, res) => {
         include: { employee: { select: { role: true } } }
       });
       if (!existingAtt) return res.status(404).json({ error: 'Attendance record not found' });
-      if (req.user.role !== 'admin' && (existingAtt.employeeId === req.user.id || existingAtt.employee?.role === 'hr' || existingAtt.employee?.role === 'admin')) {
-        return res.status(403).json({ error: 'HR attendance can only be modified by Admin.' });
+      // Once taken/recorded in DB, ONLY Admin can change it
+      if (req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'Attendance is already taken and locked. Only Admin can change it.' });
       }
 
       await prisma.attendance.update({

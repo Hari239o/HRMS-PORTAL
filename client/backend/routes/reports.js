@@ -4,6 +4,7 @@ const prisma = require('../../prisma/client');
 const { authenticate, authorize } = require('../middleware/auth');
 const { DateTime } = require('luxon');
 const PDFDocument = require('pdfkit');
+const { generateSignedUrl } = require('../utils/gcs');
 
 const router = express.Router();
 
@@ -160,16 +161,282 @@ router.get('/monthly', authenticate, authorize(['admin', 'hr']), async (req, res
   }
 });
 
+router.get('/taskbox-attendance', authenticate, authorize(['admin', 'hr']), async (req, res) => {
+  try {
+    const nowIst = DateTime.now().setZone('Asia/Kolkata');
+    const yearNum = Number(req.query.year) || nowIst.year;
+    const monthNum = Number(req.query.month) || nowIst.month;
+    const startDt = DateTime.fromObject({ year: yearNum, month: monthNum, day: 1 }, { zone: 'Asia/Kolkata' });
+    const startDate = startDt.toISODate();
+    const endDate = startDt.endOf('month').toISODate();
+    const daysInMonth = startDt.daysInMonth;
+    const today = nowIst.toISODate();
+
+    const workforceWhere = getWorkforceWhere(req.user.role);
+    const employeesRaw = await prisma.employee.findMany({
+      where: workforceWhere,
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, email: true, role: true, department: true, avatar: true, empId: true, designation: true }
+    });
+
+    const employees = await Promise.all(employeesRaw.map(async emp => ({
+      ...emp,
+      avatar: emp.avatar ? await generateSignedUrl(emp.avatar, 60 * 24).catch(() => '') : ''
+    })));
+    const empIds = employees.map(e => e.id);
+
+    const [recordsRaw, holidaysRaw, approvedLeavesRaw] = await Promise.all([
+      prisma.attendance.findMany({
+        where: {
+          employeeId: { in: empIds },
+          date: { gte: startDate, lte: endDate }
+        }
+      }),
+      prisma.holiday.findMany(),
+      prisma.leave.findMany({
+        where: {
+          status: 'Approved',
+          employeeId: { in: empIds },
+          fromDate: { lte: new Date(`${endDate}T23:59:59Z`) },
+          toDate: { gte: new Date(`${startDate}T00:00:00Z`) }
+        }
+      })
+    ]);
+
+    const records = recordsRaw.map(r => {
+      const hasPunchIn = Boolean(r.checkInLatitude !== null && r.checkInLatitude !== undefined);
+      const isManual = !hasPunchIn && Boolean(r.adminEdited);
+      let durationMinutes = 0;
+      if (r.checkIn && r.checkOut) {
+        durationMinutes = Math.max(0, Math.round((new Date(r.checkOut).getTime() - new Date(r.checkIn).getTime()) / 60000));
+      } else if (r.checkIn && hasPunchIn && r.date === today) {
+        durationMinutes = Math.max(0, Math.round((Date.now() - new Date(r.checkIn).getTime()) / 60000));
+      }
+      return {
+        id: r.id,
+        employeeId: r.employeeId,
+        date: r.date,
+        status: r.status,
+        checkIn: hasPunchIn ? r.checkIn : (!isManual ? r.checkIn : null),
+        checkOut: r.checkOut || null,
+        hasPunchIn,
+        isManual,
+        isLocked: true,
+        durationMinutes
+      };
+    });
+
+    const holidays = holidaysRaw
+      .map(h => ({ id: h.id, name: h.name, date: h.date.toISOString().split('T')[0], type: h.type }))
+      .filter(h => h.date >= startDate && h.date <= endDate);
+
+    const approvedLeaves = approvedLeavesRaw.map(l => ({
+      id: l.id,
+      employeeId: l.employeeId,
+      type: l.type,
+      fromDate: l.fromDate.toISOString().split('T')[0],
+      toDate: l.toDate.toISOString().split('T')[0]
+    }));
+
+    res.json({
+      month: monthNum,
+      year: yearNum,
+      daysInMonth,
+      today,
+      employees,
+      records,
+      holidays,
+      approvedLeaves
+    });
+  } catch (error) {
+    console.error('Taskbox Attendance Error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res) => {
   try {
-    const { month, year } = req.query;
-    
+    const { month, year, employeeId } = req.query;
+    const format = (req.query.format || 'excel').toLowerCase();
+    const nowIst = DateTime.now().setZone('Asia/Kolkata');
+    const yearNum = Number(year) || nowIst.year;
+    const monthNum = Number(month) || nowIst.month;
+    const startDt = DateTime.fromObject({ year: yearNum, month: monthNum, day: 1 }, { zone: 'Asia/Kolkata' });
+    const startDate = startDt.toISODate();
+    const endDate = startDt.endOf('month').toISODate();
+
+    // If exporting a specific employee, build full date-wise monthly rows
+    if (employeeId) {
+      const targetEmp = await prisma.employee.findUnique({ where: { id: employeeId } });
+      if (!targetEmp) return res.status(404).json({ error: 'Employee not found' });
+      if (req.user.role === 'hr' && (targetEmp.role === 'hr' || targetEmp.role === 'admin' || targetEmp.id === req.user.id)) {
+        return res.status(403).json({ error: 'HR attendance can only be exported by Admin.' });
+      }
+
+      const [empAttendance, holidaysRaw, leavesRaw] = await Promise.all([
+        prisma.attendance.findMany({
+          where: { employeeId, date: { gte: startDate, lte: endDate } },
+          orderBy: { date: 'asc' }
+        }),
+        prisma.holiday.findMany(),
+        prisma.leave.findMany({
+          where: {
+            employeeId,
+            status: 'Approved',
+            fromDate: { lte: new Date(`${endDate}T23:59:59Z`) },
+            toDate: { gte: new Date(`${startDate}T00:00:00Z`) }
+          }
+        })
+      ]);
+
+      const attByDate = new Map(empAttendance.map(a => [a.date, a]));
+      const holidayByDate = new Map(holidaysRaw.map(h => [h.date.toISOString().split('T')[0], h.name]));
+      const rows = [];
+      let presentCnt = 0, halfCnt = 0, absentCnt = 0, totalMins = 0;
+
+      for (let d = 1; d <= startDt.daysInMonth; d++) {
+        const dt = startDt.set({ day: d });
+        const dateStr = dt.toISODate();
+        const rec = attByDate.get(dateStr);
+        const holidayName = holidayByDate.get(dateStr);
+        const onLeave = leavesRaw.find(l => dateStr >= l.fromDate.toISOString().split('T')[0] && dateStr <= l.toDate.toISOString().split('T')[0]);
+
+        let status = 'Not Marked';
+        let checkInStr = '--';
+        let checkOutStr = '--';
+        let hoursStr = '0.00';
+
+        if (rec) {
+          status = rec.status;
+          const hasPunchIn = Boolean(rec.checkInLatitude !== null && rec.checkInLatitude !== undefined);
+          checkInStr = hasPunchIn && rec.checkIn
+            ? DateTime.fromJSDate(rec.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a')
+            : (rec.adminEdited ? 'Manual' : (rec.checkIn ? DateTime.fromJSDate(rec.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--'));
+          checkOutStr = rec.checkOut ? DateTime.fromJSDate(rec.checkOut).setZone('Asia/Kolkata').toFormat('hh:mm a') : '--';
+          if (rec.checkIn && rec.checkOut) {
+            const mins = Math.max(0, Math.round((new Date(rec.checkOut).getTime() - new Date(rec.checkIn).getTime()) / 60000));
+            totalMins += mins;
+            hoursStr = (mins / 60).toFixed(2);
+          }
+          if (status === 'Present' || status === 'Weekly Off (Present)') presentCnt++;
+          else if (status === 'Half Day') halfCnt++;
+          else if (status === 'Absent') absentCnt++;
+        } else if (holidayName) {
+          status = `Holiday (${holidayName})`;
+        } else if (onLeave) {
+          status = `On Leave (${onLeave.type})`;
+        } else if (dt.weekday === 7) {
+          status = 'Sunday';
+        }
+
+        rows.push({
+          date: dateStr,
+          day: dt.weekdayShort,
+          status,
+          checkIn: checkInStr,
+          checkOut: checkOutStr,
+          hours: hoursStr
+        });
+      }
+
+      const safeName = (targetEmp.name || 'Employee').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const fileBase = `${safeName}_${startDt.toFormat('MMM_yyyy')}`;
+
+      if (format === 'pdf') {
+        const doc = new PDFDocument({ size: 'A4', margin: 36 });
+        const chunks = [];
+        doc.on('data', c => chunks.push(c));
+        doc.on('end', () => {
+          const pdfBuffer = Buffer.concat(chunks);
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.pdf"`);
+          res.send(pdfBuffer);
+        });
+
+        // Clean Geonixa Brand Header
+        doc.rect(0, 0, doc.page.width, 6).fill('#ff5a1f');
+        doc.font('Helvetica-Bold').fontSize(18).fillColor('#0f172a').text(`${targetEmp.name} — Attendance Report`, 36, 26);
+        doc.font('Helvetica').fontSize(10).fillColor('#64748b').text(
+          `${targetEmp.department || 'Staff'} • ${targetEmp.empId || targetEmp.email} • ${startDt.toFormat('MMMM yyyy')}`,
+          36, 48
+        );
+
+        // Summary box
+        doc.roundedRect(36, 70, doc.page.width - 72, 34, 6).fillAndStroke('#f8fafc', '#e2e8f0');
+        doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text(
+          `Present: ${presentCnt}    |    Half Day: ${halfCnt}    |    Absent: ${absentCnt}    |    Logged Hours: ${(totalMins / 60).toFixed(1)}h`,
+          48, 82
+        );
+
+        let y = 118;
+        const cols = [
+          { label: 'Date', x: 36, w: 80 },
+          { label: 'Day', x: 116, w: 45 },
+          { label: 'Status', x: 161, w: 165 },
+          { label: 'Check In', x: 326, w: 80 },
+          { label: 'Check Out', x: 406, w: 80 },
+          { label: 'Hours', x: 486, w: 70 }
+        ];
+
+        const drawHeader = (topY) => {
+          doc.rect(36, topY, doc.page.width - 72, 20).fill('#0f172a');
+          doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#ffffff');
+          cols.forEach(c => doc.text(c.label, c.x + 6, topY + 6, { width: c.w - 8 }));
+        };
+
+        drawHeader(y);
+        y += 22;
+
+        rows.forEach((r, idx) => {
+          if (y > doc.page.height - 50) {
+            doc.addPage();
+            y = 36;
+            drawHeader(y);
+            y += 22;
+          }
+          if (idx % 2 === 1) {
+            doc.rect(36, y - 2, doc.page.width - 72, 18).fill('#f8fafc');
+          }
+          doc.font('Helvetica').fontSize(8.5).fillColor('#1e293b');
+          doc.text(r.date, cols[0].x + 6, y + 2, { width: cols[0].w - 8 });
+          doc.text(r.day, cols[1].x + 6, y + 2, { width: cols[1].w - 8 });
+          doc.text(r.status, cols[2].x + 6, y + 2, { width: cols[2].w - 8 });
+          doc.text(r.checkIn, cols[3].x + 6, y + 2, { width: cols[3].w - 8 });
+          doc.text(r.checkOut, cols[4].x + 6, y + 2, { width: cols[4].w - 8 });
+          doc.text(r.hours, cols[5].x + 6, y + 2, { width: cols[5].w - 8 });
+          y += 18;
+        });
+
+        doc.end();
+        return;
+      }
+
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet(startDt.toFormat('MMM yyyy'));
+      sheet.addRow([`${targetEmp.name} (${targetEmp.department || 'Staff'}) - ${startDt.toFormat('MMMM yyyy')}`]).font = { bold: true, size: 13 };
+      sheet.addRow([`Present: ${presentCnt}`, `Half Day: ${halfCnt}`, `Absent: ${absentCnt}`, `Logged Hours: ${(totalMins / 60).toFixed(2)}`]).font = { bold: true };
+      sheet.addRow([]);
+      const headerRow = sheet.addRow(['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours']);
+      headerRow.font = { bold: true };
+      headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFF5A1F' } };
+      headerRow.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; });
+      sheet.columns = [
+        { width: 14 }, { width: 10 }, { width: 24 }, { width: 16 }, { width: 16 }, { width: 12 }
+      ];
+      rows.forEach(r => sheet.addRow([r.date, r.day, r.status, r.checkIn, r.checkOut, r.hours]));
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.xlsx"`);
+      await workbook.xlsx.write(res);
+      res.end();
+      return;
+    }
+
+    // Company / All Non-HR Workforce Export (Excel or PDF)
     let attendanceFilter = req.user.role === 'hr'
       ? { employee: { role: { notIn: ['admin', 'hr'] } } }
       : {};
     if (month && year) {
-        const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-        const endDate = DateTime.fromISO(startDate).plus({ months: 1 }).minus({ days: 1 }).toISODate();
         attendanceFilter = {
             ...attendanceFilter,
             date: {
@@ -192,8 +459,62 @@ router.get('/export', authenticate, authorize(['admin', 'hr']), async (req, res)
       ]
     });
 
-    const today = DateTime.now().setZone('Asia/Kolkata').toISODate();
+    const today = nowIst.toISODate();
     let title = month && year ? `Master_Log_${month}_${year}` : `Master_Log_${today}`;
+
+    if (format === 'pdf') {
+      const doc = new PDFDocument({ size: 'A4', margin: 32 });
+      const chunks = [];
+      doc.on('data', c => chunks.push(c));
+      doc.on('end', () => {
+        const pdfBuffer = Buffer.concat(chunks);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${title}.pdf"`);
+        res.send(pdfBuffer);
+      });
+
+      doc.rect(0, 0, doc.page.width, 6).fill('#ff5a1f');
+      doc.font('Helvetica-Bold').fontSize(16).fillColor('#0f172a').text(`Geonixa Attendance Report (${startDt.toFormat('MMMM yyyy')})`, 32, 24);
+      doc.moveDown(1);
+
+      let y = 56;
+      const drawMasterHead = (topY) => {
+        doc.rect(32, topY, doc.page.width - 64, 20).fill('#0f172a');
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+        doc.text('Employee', 38, topY + 6, { width: 120 });
+        doc.text('Date', 162, topY + 6, { width: 70 });
+        doc.text('Status', 236, topY + 6, { width: 80 });
+        doc.text('Check In', 320, topY + 6, { width: 75 });
+        doc.text('Check Out', 398, topY + 6, { width: 75 });
+        doc.text('Hours', 478, topY + 6, { width: 60 });
+      };
+      drawMasterHead(y);
+      y += 22;
+
+      allAttendance.forEach((a, idx) => {
+        if (y > doc.page.height - 45) {
+          doc.addPage();
+          y = 32;
+          drawMasterHead(y);
+          y += 22;
+        }
+        if (idx % 2 === 1) doc.rect(32, y - 2, doc.page.width - 64, 17).fill('#f8fafc');
+        const punchIn = a.checkIn && a.checkInLatitude != null ? DateTime.fromJSDate(a.checkIn).setZone('Asia/Kolkata').toFormat('hh:mm a') : (a.adminEdited ? 'Manual' : 'N/A');
+        const punchOut = a.checkOut ? DateTime.fromJSDate(a.checkOut).setZone('Asia/Kolkata').toFormat('hh:mm a') : 'N/A';
+        const hours = (a.checkIn && a.checkOut) ? DateTime.fromJSDate(a.checkOut).diff(DateTime.fromJSDate(a.checkIn), 'hours').hours.toFixed(2) : '0.00';
+
+        doc.font('Helvetica').fontSize(8).fillColor('#1e293b');
+        doc.text(a.employee?.name || 'Unknown', 38, y + 2, { width: 120 });
+        doc.text(a.date, 162, y + 2, { width: 70 });
+        doc.text(a.status, 236, y + 2, { width: 80 });
+        doc.text(punchIn, 320, y + 2, { width: 75 });
+        doc.text(punchOut, 398, y + 2, { width: 75 });
+        doc.text(hours, 478, y + 2, { width: 60 });
+        y += 17;
+      });
+      doc.end();
+      return;
+    }
     
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Attendance');
