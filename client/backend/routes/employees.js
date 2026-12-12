@@ -8,6 +8,28 @@ const { sendEmail } = require('../utils/email');
 
 const router = express.Router();
 
+const getNextEmployeeId = (employeesList = []) => {
+  let maxNum = 0;
+  let prefix = 'GN';
+  let padLen = 3;
+
+  employeesList.forEach((e) => {
+    const raw = String(e?.empId || '').trim();
+    const match = raw.match(/^([A-Za-z-]+?)(\d+)$/);
+    if (match) {
+      const num = parseInt(match[2], 10);
+      if (!Number.isNaN(num) && num >= maxNum) {
+        maxNum = num;
+        prefix = match[1];
+        padLen = Math.max(3, match[2].length);
+      }
+    }
+  });
+
+  const nextNum = maxNum > 0 ? maxNum + 1 : employeesList.length + 1;
+  return `${prefix}${String(nextNum).padStart(padLen, '0')}`;
+};
+
 router.get('/', authenticate, authorize(['admin', 'hr']), async (req, res) => {
   try {
     const employees = await prisma.employee.findMany({
@@ -20,6 +42,7 @@ router.get('/', authenticate, authorize(['admin', 'hr']), async (req, res) => {
       return {
         ...emp,
         joinedAt: emp.createdAt,
+        avatarPath: emp.avatar || '',
         avatar: emp.avatar ? await generateSignedUrl(emp.avatar, 60 * 24 * 7) : '',
         assets: emp.assets || '',
         weekOff: emp.weekOff || 'Sunday',
@@ -291,6 +314,11 @@ router.post('/', authenticate, authorize(['admin', 'hr']), async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
+    let resolvedEmpId = String(empId || '').trim();
+    if (!resolvedEmpId) {
+      const existingEmpIds = await prisma.employee.findMany({ select: { empId: true } });
+      resolvedEmpId = getNextEmployeeId(existingEmpIds);
+    }
     
     await prisma.employee.create({
       data: {
@@ -299,13 +327,13 @@ router.post('/', authenticate, authorize(['admin', 'hr']), async (req, res) => {
         password: hashedPassword,
         role,
         department,
-        avatar: avatar || '', 
+        avatar: avatar || '',
         assets: assets || '', 
         weekOff: weekOff || 'Sunday',
         manager: manager || '',
         hrManager: hrManager || '',
         teamLeader: teamLeader || '',
-        empId: empId || '',
+        empId: (typeof empToUpdate !== 'undefined' ? (String(empId || '').trim() || empToUpdate?.empId || '') : resolvedEmpId),
         designation: designation || '',
         pan: pan || '',
         uan: uan || '',
@@ -337,7 +365,7 @@ router.post('/', authenticate, authorize(['admin', 'hr']), async (req, res) => {
                     
                     <div style="background-color: #f8fafc; border-left: 4px solid #2563eb; padding: 20px; margin-bottom: 30px;">
                       <h3>System Access Credentials</h3>
-                      <p><strong>Employee ID:</strong> ${empId || 'Will be assigned'}</p>
+                      <p><strong>Employee ID:</strong> ${resolvedEmpId}</p>
                       <p><strong>Authorized Email:</strong> ${email}</p>
                       <p><strong>Temporary Password:</strong> ${password}</p>
                       <br/>
@@ -359,6 +387,24 @@ router.post('/', authenticate, authorize(['admin', 'hr']), async (req, res) => {
   } catch (error) {
     console.error('Error creating employee:', error);
     res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/upload-avatar', authenticate, authorize(['admin', 'hr']), upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Please choose an image file to upload.' });
+    }
+    if (!String(req.file.mimetype || '').startsWith('image/')) {
+      return res.status(400).json({ error: 'Only JPEG, PNG, or WEBP photos are supported.' });
+    }
+
+    const storagePath = await uploadStreamToGCS(req.file, 'avatars');
+    const previewUrl = await generateSignedUrl(storagePath, 60 * 24 * 7);
+    res.json({ success: true, storagePath, previewUrl });
+  } catch (error) {
+    console.error('Avatar upload error:', error);
+    res.status(500).json({ error: error.message || 'Failed to upload photo' });
   }
 });
 
@@ -444,13 +490,13 @@ router.put('/:id', authenticate, authorize(['admin', 'hr']), async (req, res) =>
       where: { id: req.params.id },
       data: { 
         name, email, role, department, 
-        avatar: avatar || '', 
+        avatar: (avatar && typeof avatar === 'string' && avatar.includes('/storage/v1/object/sign/') ? (empToUpdate?.avatar || '') : (avatar || '')),
         assets: assets || '', 
         weekOff: weekOff || 'Sunday',
         manager: manager || '',
         hrManager: hrManager || '',
         teamLeader: teamLeader || '',
-        empId: empId || '',
+        empId: (typeof empToUpdate !== 'undefined' ? (String(empId || '').trim() || empToUpdate?.empId || '') : resolvedEmpId),
         designation: designation || '',
         pan: pan || '',
         uan: uan || '',
