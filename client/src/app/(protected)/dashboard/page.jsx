@@ -676,8 +676,8 @@ export default function Dashboard() {
         <WallOfFameCard starPerformers={starPerformers} user={user} onToggleReaction={toggleReaction} />
 
         {statModal && (
-          <div className="fixed inset-0 bg-slate-50/90 z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl w-full max-w-md border border-slate-200 shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="bg-white rounded-t-[24px] sm:rounded-2xl w-full sm:max-w-md max-h-[88dvh] border border-slate-200 shadow-2xl overflow-hidden flex flex-col">
               <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-700">
@@ -952,9 +952,9 @@ export default function Dashboard() {
       </div>
 
       {statModal && (
-        <div className="fixed inset-0 bg-slate-50/90 z-[9999] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
-            <div className="flex items-center justify-between p-6 border-b border-slate-100 bg-slate-50/50">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-[24px] sm:rounded-3xl w-full sm:max-w-md max-h-[88dvh] shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-300">
+            <div className="flex items-center justify-between p-4 sm:p-6 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <div className="flex items-center gap-3">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${statModal.bgColor} ${statModal.color}`}>
                   <statModal.icon size={20} />

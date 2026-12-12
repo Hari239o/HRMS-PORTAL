@@ -644,36 +644,36 @@ export default function Attendance() {
 
       {/* Calendar View */}
       {(user.role !== 'admin' || filterEmployee) && (
-        <div className="card overflow-hidden p-0 border border-slate-100 shadow-xl bg-white mb-8 mt-8">
-          <div className="px-6 py-5 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
-                <CalendarIcon size={20} />
+        <div className="card overflow-hidden p-0 border border-slate-100 shadow-xl bg-white mb-6 sm:mb-8 mt-6 sm:mt-8">
+          <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-100 flex flex-wrap justify-between items-center gap-3 bg-slate-50">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 bg-orange-50 text-[#ff5a1f] rounded-lg shrink-0">
+                <CalendarIcon size={18} />
               </div>
-              <h3 className="text-lg font-black text-slate-800">Attendance Calendar {isEmployeeManagementMode && !filterEmployee && '(Employees Overview)'}</h3>
+              <h3 className="text-base sm:text-lg font-black text-slate-800 truncate">Attendance Calendar {isEmployeeManagementMode && !filterEmployee && '(Employees Overview)'}</h3>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 sm:gap-4 ml-auto">
               <button onClick={() => setCurrentCalendarDate(subMonths(currentCalendarDate, 1))} className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-600">
-                <ChevronLeft size={20} />
+                <ChevronLeft size={18} />
               </button>
-              <span className="font-bold text-slate-700 min-w-[120px] text-center">
+              <span className="font-bold text-sm sm:text-base text-slate-700 min-w-[100px] sm:min-w-[120px] text-center">
                 {format(currentCalendarDate, 'MMMM yyyy')}
               </span>
               <button onClick={() => setCurrentCalendarDate(addMonths(currentCalendarDate, 1))} className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-600">
-                <ChevronRight size={20} />
+                <ChevronRight size={18} />
               </button>
             </div>
           </div>
           
-          <div className="p-6">
-            <div className="grid grid-cols-7 gap-2 mb-2">
+          <div className="p-3 sm:p-6">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1.5 sm:mb-2">
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                <div key={day} className="text-center text-xs font-bold text-slate-400 uppercase tracking-wider py-2">
+                <div key={day} className="text-center text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider py-1.5 sm:py-2">
                   {day}
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-2">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2">
               {calendarDays.map((day, idx) => {
                 const dateStr = format(day, 'yyyy-MM-dd');
                 const isCurrentMonth = isSameMonth(day, calendarMonthStart);
@@ -812,13 +812,13 @@ export default function Attendance() {
             </div>
           </div>
         )}
-        <div className="px-8 py-6 border-b border-slate-100 flex justify-between items-center bg-white">
+        <div className="px-4 sm:px-6 md:px-8 py-4 sm:py-6 border-b border-slate-100 flex flex-wrap justify-between items-center gap-3 bg-white">
           <div>
-            <h3 className="text-xl font-black text-slate-800">Attendance History</h3>
+            <h3 className="text-lg sm:text-xl font-black text-slate-800">Attendance History</h3>
             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Audit Trail • Last 30 Days</p>
           </div>
-          <div className="flex items-center gap-2 px-4 py-2 bg-slate-50 rounded-xl text-xs font-bold text-slate-600 border border-slate-100 shadow-sm">
-            <Clock size={16} className="text-blue-500 animate-pulse" /> Real-time Sync
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 rounded-xl text-xs font-bold text-slate-600 border border-slate-100 shadow-sm">
+            <Clock size={14} className="text-[#ff5a1f] animate-pulse" /> Real-time Sync
           </div>
         </div>
         <div className="divide-y divide-slate-100 bg-white">
@@ -839,18 +839,18 @@ export default function Attendance() {
             const isMissingCheckout = row.status === 'Absent' && row.checkIn && !row.checkOut && row.date < todayStr;
 
             return (
-              <div key={row.id} className="flex px-5 py-4 md:px-8 hover:bg-slate-50 transition-colors group">
-                <div className="w-16 flex-shrink-0 flex flex-col items-start pt-1 font-serif">
+              <div key={row.id} className="flex px-3.5 py-3.5 sm:px-6 md:px-8 hover:bg-slate-50 transition-colors group gap-3">
+                <div className="w-12 sm:w-16 flex-shrink-0 flex flex-col items-start pt-0.5 font-serif">
                   <span className="text-[15px] text-slate-800 leading-tight">{dayNum}</span>
                   <span className="text-[13px] text-slate-800 leading-tight">{month}</span>
                   <span className="text-[13px] text-slate-800 leading-tight">{weekday}</span>
                 </div>
-                <div className="flex-grow flex flex-col justify-center">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className={`text-[16px] font-bold font-serif ${statusColor}`}>{row.status}</span>
+                <div className="flex-grow min-w-0 flex flex-col justify-center">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className={`text-[15px] sm:text-[16px] font-bold font-serif ${statusColor}`}>{row.status}</span>
                       {isEmployeeManagementMode && row.employee?.name && (
-                        <span className="text-[13px] font-black text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-100 shadow-sm">
+                        <span className="text-xs font-black text-[#ff5a1f] bg-orange-50 px-2 py-0.5 rounded-lg border border-orange-200 truncate max-w-[160px]">
                           {row.employee.name}
                         </span>
                       )}
@@ -859,7 +859,7 @@ export default function Attendance() {
                       <select 
                         value={row.status}
                         onChange={(e) => handleStatusChange(row.id, e.target.value)}
-                        className="px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-600 outline-none opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 outline-none opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                       >
                         <option value="Present">Present</option>
                         <option value="Absent">Absent</option>
@@ -916,9 +916,9 @@ export default function Attendance() {
 
       {/* Missed Checkout Request Modal */}
       {requestModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-50/90 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-[1px] animate-in fade-in duration-200">
+          <div className="bg-white rounded-t-[24px] sm:rounded-3xl w-full sm:max-w-md max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="p-4 sm:p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
               <div>
                 <h3 className="text-lg font-black text-slate-800">Attendance Issue</h3>
                 <p className="text-xs font-bold text-slate-500 mt-1">
@@ -929,7 +929,7 @@ export default function Attendance() {
                 <X size={16} strokeWidth={3} />
               </button>
             </div>
-            <div className="p-6 space-y-5">
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Missed Date</label>
                 <input 

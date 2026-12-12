@@ -97,12 +97,12 @@ export default function OrgStructureModal({ isOpen, onClose, user }) {
       <div className="bg-white w-full h-full overflow-y-auto relative animate-in zoom-in-95 duration-200">
         
         {}
-        <div className="sticky top-0 bg-white/90 backdrop-blur-md p-4 sm:p-6 border-b border-slate-200 flex items-center justify-between z-20">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center">
-              <Users size={20} />
+        <div className="sticky top-0 bg-white/95 backdrop-blur-md px-4 py-3.5 sm:p-6 border-b border-slate-200 flex items-center justify-between z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 bg-orange-50 text-[#ff5a1f] rounded-xl flex items-center justify-center shrink-0">
+              <Users size={18} />
             </div>
-            <h2 className="text-xl font-black text-slate-800 tracking-tight">Employee Org Structure</h2>
+            <h2 className="text-base sm:text-xl font-black text-slate-800 tracking-tight truncate">Employee Org Structure</h2>
           </div>
           <button 
             onClick={onClose}
@@ -135,11 +135,11 @@ export default function OrgStructureModal({ isOpen, onClose, user }) {
         )}
 
         {}
-        <div className={`p-4 sm:p-12 flex flex-col items-center min-h-[calc(100vh-80px)] justify-center transition-opacity duration-200 ${loading ? 'opacity-50' : 'opacity-100'}`}>
+        <div className={`p-4 sm:p-10 flex flex-col items-center min-h-[calc(100dvh-72px)] justify-center transition-opacity duration-200 ${loading ? 'opacity-50' : 'opacity-100'}`}>
           
           {}
           <div className="flex flex-col items-center mb-12 relative w-full">
-            <div className="flex justify-center gap-8 sm:gap-24 relative w-full max-w-md">
+            <div className="flex justify-center gap-4 sm:gap-16 relative w-full max-w-md">
               {}
               <div className="flex flex-col items-center relative flex-1">
                 <OrgNode 
@@ -179,8 +179,8 @@ export default function OrgStructureModal({ isOpen, onClose, user }) {
           </div>
 
           {}
-          <div className="bg-gradient-to-br from-[#1e3a8a] to-[#3b82f6] p-6 rounded-2xl shadow-xl shadow-blue-500/20 w-full max-w-sm flex flex-col items-center relative z-10 mb-8 border border-white/20">
-            <div className="w-20 h-20 rounded-full overflow-hidden border-4 border-white/50 shadow-md mb-3 bg-white">
+          <div className="bg-slate-900 p-5 sm:p-6 rounded-2xl shadow-xl w-full max-w-sm flex flex-col items-center relative z-10 mb-8 border border-slate-800">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border-4 border-[#ff5a1f] shadow-md mb-3 bg-white">
               <img 
                 src={viewData.avatar || `https://ui-avatars.com/api/?name=${viewData.name}&background=ff5a1f&color=fff`} 
                 alt={viewData.name} 
@@ -188,9 +188,9 @@ export default function OrgStructureModal({ isOpen, onClose, user }) {
               />
             </div>
             <div className="text-center">
-              <p className="font-black text-white text-lg tracking-wide">{viewData.name}</p>
-              <p className="text-[11px] font-bold text-blue-100 uppercase tracking-widest">{viewData.designation || (viewData.role ? viewData.role.replace('_', ' ') : '')}</p>
-              <p className="text-[10px] text-blue-50/80 uppercase mt-1">{viewData.department}</p>
+              <p className="font-black text-white text-base sm:text-lg tracking-wide">{viewData.name}</p>
+              <p className="text-[11px] font-bold text-[#ff5a1f] uppercase tracking-widest">{viewData.designation || (viewData.role ? viewData.role.replace('_', ' ') : '')}</p>
+              <p className="text-[10px] text-slate-300 uppercase mt-1">{viewData.department}</p>
             </div>
             
             {viewData.teamMembers?.length > 0 && (

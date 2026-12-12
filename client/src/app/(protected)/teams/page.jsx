@@ -139,7 +139,7 @@ export default function TeamsPage() {
 
 
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-black text-slate-800 tracking-tight flex items-center gap-3">
@@ -253,10 +253,10 @@ export default function TeamsPage() {
 
       {/* Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-50/90 z-[100] flex items-center justify-center p-4">
-          <div className="bg-white rounded-[2rem] w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-              <h2 className="text-xl font-black text-slate-800">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-[24px] sm:rounded-[2rem] w-full sm:max-w-2xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50 shrink-0">
+              <h2 className="text-lg sm:text-xl font-black text-slate-800">
                 {form.id ? 'Edit Team' : 'Create New Team'}
               </h2>
               <button onClick={() => setIsModalOpen(false)} className="p-2 hover:bg-slate-200 rounded-full text-slate-500 transition-colors">
@@ -264,7 +264,7 @@ export default function TeamsPage() {
               </button>
             </div>
             
-            <div className="p-8 overflow-y-auto flex-1 bg-slate-50">
+            <div className="p-4 sm:p-6 md:p-8 overflow-y-auto flex-1 bg-slate-50">
               <form id="team-form" onSubmit={handleSubmit} className="space-y-6">
                 
                 {/* Team Info Section */}

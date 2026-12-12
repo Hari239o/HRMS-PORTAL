@@ -199,7 +199,7 @@ export default function Salary() {
 
   return (
     <div className="space-y-6 fade-in">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-2xl font-bold text-slate-800">Payroll Management</h1>
         {hasAdminAccess(user) && (
           <button onClick={openModalForNew} className="btn-primary">
@@ -277,14 +277,14 @@ export default function Salary() {
 
       {showModal && createPortal(
         <div className="fixed inset-0 z-[100] overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
-          <div className="flex min-h-screen items-end justify-center px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+          <div className="flex min-h-[100dvh] items-end sm:items-center justify-center p-0 sm:p-4 text-center">
             {/* Background overlay */}
-            <div className="fixed inset-0 bg-slate-50/90 transition-opacity" aria-hidden="true" onClick={closeModal}></div>
+            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] transition-opacity" aria-hidden="true" onClick={closeModal}></div>
             
             {/* This element is to trick the browser into centering the modal contents. */}
-            <span className="hidden sm:inline-block sm:h-screen sm:align-middle" aria-hidden="true">&#8203;</span>
+            <span className="hidden" aria-hidden="true">&#8203;</span>
             
-            <div className="inline-block transform rounded-2xl bg-white text-left align-bottom shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-4xl sm:align-middle animate-in fade-in zoom-in-95 duration-200">
+            <div className="relative z-10 w-full sm:max-w-4xl max-h-[92dvh] overflow-y-auto transform rounded-t-[24px] sm:rounded-2xl bg-white text-left shadow-2xl transition-all animate-in fade-in zoom-in-95 duration-200">
               <div className="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4 rounded-t-2xl border-b border-slate-100 flex justify-between items-center">
                 <div className="flex items-center gap-3">
                   <div className="bg-blue-50 p-2 rounded-lg">

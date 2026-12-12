@@ -181,8 +181,8 @@ export default function RecruitmentPage() {
 
       {/* Refer a Friend Modal (Employee) */}
       {showReferral && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-50/90 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 p-6">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-[1px] animate-in fade-in duration-200">
+          <div className="bg-white rounded-t-[24px] sm:rounded-3xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl animate-in zoom-in-95 duration-200 p-5 sm:p-6">
             <h3 className="text-xl font-black text-slate-800 mb-4">Refer a Friend</h3>
             <form onSubmit={handleSubmitReferral} className="space-y-4">
               <div>

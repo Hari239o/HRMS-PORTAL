@@ -366,7 +366,7 @@ export default function Performance() {
       {isStandardEmployee && (
   <>
   {/* HEADER SECTION WITH GLASSMORPHISM */}
-      <div className="relative overflow-hidden rounded-3xl bg-slate-900 p-10 shadow-2xl border border-slate-800 animate-in slide-in-from-top-8 duration-700">
+      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-slate-900 p-5 sm:p-8 md:p-10 shadow-2xl border border-slate-800 animate-in slide-in-from-top-8 duration-700">
         <div className="absolute inset-0 bg-gradient-to-r from-blue-600/30 via-purple-600/30 to-pink-600/30 pointer-events-none"></div>
         <div className="absolute top-0 right-0 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
         <div className="absolute bottom-0 left-0 w-64 h-64 bg-pink-500/20 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20"></div>
@@ -949,7 +949,7 @@ export default function Performance() {
               </div>
               
               <div className="overflow-x-auto relative z-10">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full text-left border-collapse min-w-[640px]">
                   <thead>
                     <tr className="text-gray-500 text-xs font-bold uppercase tracking-wider border-b border-gray-200 bg-gray-50/80">
                       <th className="px-4 md:px-8 py-4 md:py-5">Employee Data</th>
@@ -1055,8 +1055,8 @@ export default function Performance() {
             
             <div className="relative z-10 bg-white">
             {selectedEmpForIntakes ? (
-              <div className="overflow-x-auto p-4">
-                <table className="w-full text-left border-collapse">
+              <div className="overflow-x-auto p-2 sm:p-4">
+                <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
                     <tr className="border-b border-gray-200 text-gray-500 text-xs font-bold uppercase tracking-wider bg-gray-50">
                       <th className="px-4 md:px-8 py-4 md:py-5">Entity</th>
@@ -1319,7 +1319,7 @@ export default function Performance() {
           </div>
 
           {/* Pending Clearances Box */}
-          <div className="bg-white rounded-[32px] shadow-xl border border-slate-100 p-8 relative overflow-hidden">
+          <div className="bg-white rounded-2xl sm:rounded-[32px] shadow-xl border border-slate-100 p-4 sm:p-6 md:p-8 relative overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-amber-400 to-orange-500"></div>
             
             <div className="flex items-center justify-between mb-8">
@@ -1344,7 +1344,7 @@ export default function Performance() {
               </div>
             ) : (
               <div className="overflow-x-auto relative z-10">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full text-left border-collapse min-w-[640px]">
                   <thead>
                     <tr className="border-b border-slate-100">
                       <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Dates</th>
@@ -1422,7 +1422,7 @@ export default function Performance() {
           </div>
 
           {/* Completed Clearances Box */}
-          <div className="bg-white rounded-[32px] shadow-xl border border-slate-100 p-8 relative overflow-hidden mt-8">
+          <div className="bg-white rounded-2xl sm:rounded-[32px] shadow-xl border border-slate-100 p-4 sm:p-6 md:p-8 relative overflow-hidden mt-8">
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-400 to-teal-500"></div>
             
             <div className="flex items-center justify-between mb-8">
@@ -1514,8 +1514,8 @@ export default function Performance() {
 
           {/* Update Payment Modal */}
           {selectedClearance && (
-            <div className="fixed inset-0 bg-slate-50/90 flex items-center justify-center z-[100] p-4">
-              <div className="bg-white rounded-[32px] w-full max-w-md p-8 shadow-2xl relative animate-in zoom-in-95 duration-300">
+            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center z-[100] p-0 sm:p-4">
+              <div className="bg-white rounded-t-[24px] sm:rounded-[32px] w-full sm:max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-300">
                 <div className="flex justify-between items-center mb-6">
                   <h3 className="font-black text-2xl text-slate-800">Payment Update</h3>
                   <button 

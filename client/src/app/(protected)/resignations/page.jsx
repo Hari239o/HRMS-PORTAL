@@ -154,7 +154,7 @@ const Resignations = () => {
   const pendingRequests = scopedResignations.filter(r => r.status === 'Pending').length;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans">
+    <div className="font-sans">
       <div className="max-w-7xl mx-auto space-y-6">
         
         {/* Modern Header Banner */}
@@ -368,9 +368,9 @@ const Resignations = () => {
 
       {/* Employee Request Modal */}
       {showResignationForm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-50/90">
-          <div className="bg-white rounded-[24px] w-full max-w-3xl overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-8 border-b border-slate-100 bg-slate-900 text-white relative overflow-hidden">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-[1px]">
+          <div className="bg-white rounded-t-[24px] sm:rounded-[24px] w-full sm:max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-4 sm:p-6 md:p-8 border-b border-slate-100 bg-slate-900 text-white relative overflow-hidden shrink-0">
               <div className="absolute inset-0 bg-gradient-to-r from-blue-500/20 to-transparent"></div>
               <div className="relative z-10 flex items-center justify-between mb-2">
                 <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center text-white mb-4 backdrop-blur-md">
@@ -384,8 +384,8 @@ const Resignations = () => {
               <p className="text-sm text-slate-300 mt-2 relative z-10">Complete the mandatory exit request form. Please ensure all details are accurate to avoid delays in final settlement.</p>
             </div>
             
-            <form onSubmit={handleSubmitResignation} className="p-8 bg-slate-50">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <form onSubmit={handleSubmitResignation} className="p-4 sm:p-6 md:p-8 bg-slate-50 overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-8">
                 <div className="space-y-6">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Primary Reason for Exit *</label>
@@ -466,9 +466,9 @@ const Resignations = () => {
 
       {/* Admin Action Modal */}
       {showActionModal && selectedResignation && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-50/90">
-          <div className="bg-white rounded-[24px] w-full max-w-4xl overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-8 border-b border-slate-100 bg-white flex items-center justify-between sticky top-0 z-10 shadow-sm">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-[1px]">
+          <div className="bg-white rounded-t-[24px] sm:rounded-[24px] w-full sm:max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-4 sm:p-6 md:p-8 border-b border-slate-100 bg-white flex items-center justify-between sticky top-0 z-10 shadow-sm shrink-0">
               <div>
                 <h2 className="text-2xl font-black text-slate-800">Manage Offboarding Workflow</h2>
                 <p className="text-sm text-slate-500 mt-1">Review and process separation requests in accordance with company policy.</p>
@@ -478,10 +478,10 @@ const Resignations = () => {
               </button>
             </div>
             
-            <form onSubmit={handleAdminAction} className="flex flex-col md:flex-row h-full max-h-[70vh] overflow-hidden">
+            <form onSubmit={handleAdminAction} className="flex flex-col md:flex-row flex-1 overflow-y-auto md:overflow-hidden">
               
               {/* Left Panel - Details */}
-              <div className="w-full md:w-1/2 bg-slate-50 p-8 overflow-y-auto border-r border-slate-100">
+              <div className="w-full md:w-1/2 bg-slate-50 p-4 sm:p-6 md:p-8 md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-100">
                 <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm mb-6 flex items-center gap-4">
                   <div className="w-16 h-16 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 font-black text-xl">
                     {selectedResignation.employeeName?.charAt(0) || 'U'}
@@ -522,7 +522,7 @@ const Resignations = () => {
               </div>
 
               {/* Right Panel - Actions */}
-              <div className="w-full md:w-1/2 p-8 overflow-y-auto bg-white flex flex-col justify-between">
+              <div className="w-full md:w-1/2 p-4 sm:p-6 md:p-8 md:overflow-y-auto bg-white flex flex-col justify-between">
                 <div className="space-y-6">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Current Lifecycle Status</label>

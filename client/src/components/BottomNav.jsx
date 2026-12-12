@@ -19,6 +19,10 @@ import {
   UserPlus,
   UserMinus,
   AlertCircle,
+  MessageSquare,
+  Folder,
+  ShieldCheck,
+  Settings,
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 
@@ -53,7 +57,10 @@ export default function BottomNav() {
         { label: 'Performance', icon: TrendingUp, href: '/performance' },
         { label: 'Approvals', icon: AlertCircle, href: '/approvals' },
         { label: 'Reports', icon: FileSpreadsheet, href: '/reports' },
+        { label: 'Payroll', icon: ShieldCheck, href: '/salary' },
         { label: 'Holidays', icon: Calendar, href: '/holidays' },
+        { label: 'Chat', icon: MessageSquare, href: '/chat' },
+        { label: 'Settings', icon: Settings, href: '/settings' },
       ]
     : isHrUser && hrMode === 'employees'
       ? [
@@ -63,12 +70,17 @@ export default function BottomNav() {
           { label: 'Issues', icon: AlertCircle, href: '/approvals?view=employees' },
           { label: 'Separation', icon: UserMinus, href: '/resignations?view=employees' },
           { label: 'Reports', icon: FileSpreadsheet, href: '/reports?view=employees' },
+          { label: 'Payroll', icon: ShieldCheck, href: '/salary' },
+          { label: 'Holidays', icon: Calendar, href: '/holidays?view=employees' },
+          { label: 'Chat', icon: MessageSquare, href: '/chat' },
         ]
       : [
           { label: 'Task Box', icon: ClipboardList, href: `/taskbox${viewSuffix}` },
           { label: 'Performance', icon: TrendingUp, href: `/performance${viewSuffix}` },
           { label: 'Holidays', icon: Calendar, href: `/holidays${viewSuffix}` },
           { label: 'Separation', icon: UserMinus, href: `/resignations${viewSuffix}` },
+          { label: 'Documents', icon: Folder, href: '/documents' },
+          { label: 'Chat', icon: MessageSquare, href: '/chat' },
         ];
 
   const leftItems = [

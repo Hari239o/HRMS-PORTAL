@@ -546,29 +546,29 @@ const Leaves = () => {
 
       {/* Leave Application Modal */}
       {showLeaveForm && (
-        <div className="fixed inset-0 bg-slate-50/90 z-[100] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-[2rem] shadow-2xl overflow-hidden border border-gray-100">
-            <div className="px-8 py-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 shrink-0">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-orange-100 text-[#eb4917] rounded-2xl flex items-center justify-center border border-orange-200 shadow-sm">
-                  <Calendar size={24} />
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-[24px] sm:rounded-[2rem] shadow-2xl overflow-hidden border border-gray-100">
+            <div className="px-4 py-4 sm:px-8 sm:py-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 shrink-0">
+              <div className="flex items-center gap-3 sm:gap-4">
+                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-orange-100 text-[#eb4917] rounded-xl sm:rounded-2xl flex items-center justify-center border border-orange-200 shadow-sm shrink-0">
+                  <Calendar size={20} />
                 </div>
                 <div>
-                  <h3 className="text-xl font-black text-gray-900">Apply for Leave</h3>
-                  <p className="text-xs font-bold text-gray-500 mt-1">New time off request</p>
+                  <h3 className="text-lg sm:text-xl font-black text-gray-900">Apply for Leave</h3>
+                  <p className="text-xs font-bold text-gray-500 mt-0.5">New time off request</p>
                 </div>
               </div>
-              <button onClick={() => setShowLeaveForm(false)} className="text-gray-400 hover:text-[#eb4917] hover:bg-orange-50 p-2.5 rounded-xl transition-all">
-                <XCircle size={26} />
+              <button onClick={() => setShowLeaveForm(false)} className="text-gray-400 hover:text-[#eb4917] hover:bg-orange-50 p-2 rounded-xl transition-all">
+                <XCircle size={24} />
               </button>
             </div>
-            <form onSubmit={handleLeaveSubmit} className="p-8 space-y-6 overflow-y-auto flex-1">
+            <form onSubmit={handleLeaveSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
               <div>
-                <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">Leave Type</label>
+                <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Leave Type</label>
                 <select 
                   value={leaveFormData.type}
                   onChange={(e) => setLeaveFormData({...leaveFormData, type: e.target.value})}
-                  className="w-full border-2 border-gray-200 rounded-2xl p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none"
+                  className="w-full border-2 border-gray-200 rounded-xl sm:rounded-2xl p-3 sm:p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none"
                 >
                   <option>Sick Leave</option>
                   <option>Casual Leave</option>
@@ -576,51 +576,51 @@ const Leaves = () => {
                   <option>Maternity/Paternity Leave</option>
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
                 <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">From Date</label>
+                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">From Date</label>
                   <input 
                     type="date" 
                     required 
                     value={leaveFormData.fromDate}
                     onChange={(e) => setLeaveFormData({...leaveFormData, fromDate: e.target.value})}
-                    className="w-full border-2 border-gray-200 rounded-2xl p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none"
+                    className="w-full border-2 border-gray-200 rounded-xl sm:rounded-2xl p-3 sm:p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">To Date</label>
+                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">To Date</label>
                   <input 
                     type="date" 
                     required 
                     value={leaveFormData.toDate}
                     onChange={(e) => setLeaveFormData({...leaveFormData, toDate: e.target.value})}
-                    className="w-full border-2 border-gray-200 rounded-2xl p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none"
+                    className="w-full border-2 border-gray-200 rounded-xl sm:rounded-2xl p-3 sm:p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">Reason for Leave</label>
+                <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Reason for Leave</label>
                 <textarea 
                   rows="3" 
                   required 
                   value={leaveFormData.reason}
                   onChange={(e) => setLeaveFormData({...leaveFormData, reason: e.target.value})}
                   placeholder="Please provide a valid reason..."
-                  className="w-full border-2 border-gray-200 rounded-2xl p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none resize-none"
+                  className="w-full border-2 border-gray-200 rounded-xl sm:rounded-2xl p-3 sm:p-4 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-800 bg-white outline-none resize-none"
                 ></textarea>
               </div>
               <div>
-                <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">Attach Document (Optional)</label>
+                <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Attach Document (Optional)</label>
                 <input 
                   type="file" 
                   onChange={(e) => setLeaveFormData({...leaveFormData, document: e.target.files[0]})}
-                  className="w-full border-2 border-gray-200 rounded-2xl p-3 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-sm font-bold text-gray-600 bg-white outline-none file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-orange-50 file:text-[#eb4917] hover:file:bg-orange-100"
+                  className="w-full border-2 border-gray-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-3 focus:ring-4 focus:ring-[#eb4917]/10 focus:border-[#eb4917] transition-all text-xs sm:text-sm font-bold text-gray-600 bg-white outline-none file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-orange-50 file:text-[#eb4917] hover:file:bg-orange-100"
                   accept="image/*,application/pdf"
                 />
               </div>
-              <div className="flex gap-4 pt-6 border-t border-gray-100">
-                <button type="button" onClick={() => setShowLeaveForm(false)} className="flex-1 px-5 py-4 bg-gray-100 border-2 border-transparent text-gray-700 text-sm font-black rounded-2xl hover:bg-gray-200 transition-colors">Cancel</button>
-                <button type="submit" disabled={isSubmitting} className={`flex-1 px-5 py-4 text-white text-sm font-black rounded-2xl transition-all ${isSubmitting ? 'bg-gray-400 cursor-not-allowed' : 'bg-[#eb4917] hover:bg-[#d43f10] shadow-lg shadow-[#eb4917]/30 hover:-translate-y-1'}`}>{isSubmitting ? 'Submitting...' : 'Submit Request'}</button>
+              <div className="flex gap-3 pt-4 pb-2 border-t border-gray-100">
+                <button type="button" onClick={() => setShowLeaveForm(false)} className="flex-1 px-4 py-3.5 bg-gray-100 border-2 border-transparent text-gray-700 text-sm font-black rounded-xl sm:rounded-2xl hover:bg-gray-200 transition-colors">Cancel</button>
+                <button type="submit" disabled={isSubmitting} className={`flex-1 px-4 py-3.5 text-white text-sm font-black rounded-xl sm:rounded-2xl transition-all ${isSubmitting ? 'bg-gray-400 cursor-not-allowed' : 'bg-[#eb4917] hover:bg-[#d43f10] shadow-lg shadow-[#eb4917]/30'}`}>{isSubmitting ? 'Submitting...' : 'Submit Request'}</button>
               </div>
             </form>
           </div>
@@ -629,30 +629,30 @@ const Leaves = () => {
 
       {/* Problem Report Modal */}
       {showProblemForm && (
-        <div className="fixed inset-0 bg-slate-50/90 z-[100] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-[2rem] shadow-2xl overflow-hidden border border-gray-100">
-            <div className="px-8 py-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 shrink-0">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center border border-red-200 shadow-sm">
-                  <ShieldAlert size={24} />
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-[24px] sm:rounded-[2rem] shadow-2xl overflow-hidden border border-gray-100">
+            <div className="px-4 py-4 sm:px-8 sm:py-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 shrink-0">
+              <div className="flex items-center gap-3 sm:gap-4">
+                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-red-100 text-red-600 rounded-xl sm:rounded-2xl flex items-center justify-center border border-red-200 shadow-sm shrink-0">
+                  <ShieldAlert size={20} />
                 </div>
                 <div>
-                  <h3 className="text-xl font-black text-gray-900">Raise an Issue</h3>
-                  <p className="text-xs font-bold text-gray-500 mt-1">Create a new helpdesk ticket</p>
+                  <h3 className="text-lg sm:text-xl font-black text-gray-900">Raise an Issue</h3>
+                  <p className="text-xs font-bold text-gray-500 mt-0.5">Create a new helpdesk ticket</p>
                 </div>
               </div>
-              <button onClick={() => setShowProblemForm(false)} className="text-gray-400 hover:text-red-500 hover:bg-red-50 p-2.5 rounded-xl transition-all">
-                <XCircle size={26} />
+              <button onClick={() => setShowProblemForm(false)} className="text-gray-400 hover:text-red-500 hover:bg-red-50 p-2 rounded-xl transition-all">
+                <XCircle size={24} />
               </button>
             </div>
-            <form onSubmit={handleProblemSubmit} className="p-8 space-y-6 overflow-y-auto flex-1">
-              <div className="grid grid-cols-2 gap-5">
+            <form onSubmit={handleProblemSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
                 <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">Category</label>
+                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Category</label>
                   <select 
                     value={problemFormData.category}
                     onChange={(e) => setProblemFormData({...problemFormData, category: e.target.value})}
-                    className="w-full border-2 border-gray-200 rounded-2xl p-4 focus:ring-4 focus:ring-red-500/10 focus:border-red-500 transition-all text-sm font-bold text-gray-800 bg-white outline-none"
+                    className="w-full border-2 border-gray-200 rounded-xl sm:rounded-2xl p-3 sm:p-4 focus:ring-4 focus:ring-red-500/10 focus:border-red-500 transition-all text-sm font-bold text-gray-800 bg-white outline-none"
                   >
                     <option>HR Support</option>
                     <option>POSH / Grievance (Confidential)</option>
@@ -661,11 +661,11 @@ const Leaves = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">Priority Level</label>
+                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Priority Level</label>
                   <select 
                     value={problemFormData.priority}
                     onChange={(e) => setProblemFormData({...problemFormData, priority: e.target.value})}
-                    className="w-full border-2 border-gray-200 rounded-2xl p-4 focus:ring-4 focus:ring-red-500/10 focus:border-red-500 transition-all text-sm font-bold text-gray-800 bg-white outline-none"
+                    className="w-full border-2 border-gray-200 rounded-xl sm:rounded-2xl p-3 sm:p-4 focus:ring-4 focus:ring-red-500/10 focus:border-red-500 transition-all text-sm font-bold text-gray-800 bg-white outline-none"
                   >
                     <option value="Low">Low</option>
                     <option value="Medium">Medium</option>

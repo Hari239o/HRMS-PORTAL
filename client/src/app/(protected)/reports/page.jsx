@@ -241,12 +241,12 @@ const Reports = () => {
 
       {/* Glassmorphic Employee Activity Modal */}
       {selectedEmp && (
-        <div className="fixed inset-0 z-[100] flex justify-center p-4 sm:p-6 overflow-y-auto overflow-x-hidden">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-y-auto overflow-x-hidden">
           {/* Backdrop */}
-          <div className="fixed inset-0 bg-slate-50/90 animate-in fade-in duration-300" onClick={() => setSelectedEmp(null)}></div>
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] animate-in fade-in duration-300" onClick={() => setSelectedEmp(null)}></div>
           
           {/* Modal Container */}
-          <div className="relative w-full max-w-5xl rounded-[32px] shadow-2xl overflow-hidden flex flex-col bg-white/70 backdrop-blur-2xl border border-white/60 animate-in zoom-in-95 duration-300 my-auto h-fit max-h-[95vh]">
+          <div className="relative w-full sm:max-w-5xl rounded-t-[24px] sm:rounded-[32px] shadow-2xl overflow-hidden flex flex-col bg-white/95 backdrop-blur-2xl border border-white/60 animate-in zoom-in-95 duration-300 my-auto h-fit max-h-[92dvh]">
             {/* Glowing Orbs for Glassmorphism Effect */}
             <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none -z-10">
               <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-blue-400/20 blur-[100px]"></div>

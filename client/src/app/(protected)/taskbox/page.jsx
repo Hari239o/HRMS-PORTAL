@@ -328,10 +328,10 @@ export default function TaskBoxPage() {
 
         {/* Team Details Modal */}
         {selectedTeamDetails && (
-          <div className="fixed inset-0 bg-slate-50/90 z-[100] flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200">
-            <div className="bg-white rounded-[32px] w-full max-w-4xl max-h-[90vh] shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-300">
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-6 animate-in fade-in duration-200">
+            <div className="bg-white rounded-t-[24px] sm:rounded-[32px] w-full sm:max-w-4xl max-h-[92dvh] shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-300">
               {/* Modal Header */}
-              <div className="p-6 md:p-8 border-b border-slate-100 bg-slate-50/80 flex justify-between items-start relative overflow-hidden">
+              <div className="p-4 sm:p-6 md:p-8 border-b border-slate-100 bg-slate-50/80 flex justify-between items-start relative overflow-hidden shrink-0">
                 <div className="absolute top-0 right-0 w-64 h-64 bg-blue-100/50 rounded-full blur-3xl -z-10 -mr-20 -mt-20"></div>
                 <div className="relative z-10 flex gap-5 items-center">
                    <div className="w-16 h-16 rounded-2xl flex items-center justify-center font-black text-2xl text-white shadow-md" style={{ backgroundColor: selectedTeamDetails.color || '#4f46e5' }}>
@@ -350,9 +350,9 @@ export default function TaskBoxPage() {
               </div>
 
               {/* Modal Body: Scrollable */}
-              <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-8 bg-white">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 bg-white">
                 {/* Overall Stats */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                   <div className="bg-blue-50/50 border border-blue-100 rounded-2xl p-5 flex flex-col justify-center">
                     <p className="text-[10px] font-black uppercase text-blue-500 tracking-widest mb-1">Team Target Count</p>
                     <div className="flex items-end gap-2">
@@ -452,8 +452,8 @@ export default function TaskBoxPage() {
 
         {/* Warning Modal */}{/* Warning Modal */}
         {warningModalTeam && (
-          <div className="fixed inset-0 bg-slate-50/90 z-[100] flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="bg-white rounded-t-[24px] sm:rounded-3xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl">
               <div className="p-6 border-b border-slate-100 bg-rose-50 flex justify-between items-center">
                 <h2 className="text-xl font-black text-rose-800 flex items-center gap-2">
                   <AlertTriangle size={20} />

@@ -111,7 +111,7 @@ export default function Holidays() {
     <div className="space-y-8 animate-in fade-in duration-500 pb-12 max-w-7xl mx-auto">
       
       {/* Enterprise Header Section */}
-      <div className="relative overflow-hidden rounded-2xl bg-[#0f172a] p-8 shadow-2xl border border-slate-800">
+      <div className="relative overflow-hidden rounded-2xl bg-[#0f172a] p-5 sm:p-8 shadow-2xl border border-slate-800">
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 to-transparent pointer-events-none"></div>
         <div className="absolute right-0 top-0 w-64 h-64 bg-fuchsia-500/10 blur-3xl rounded-full pointer-events-none -mr-20 -mt-20"></div>
         
@@ -212,6 +212,7 @@ export default function Holidays() {
               </h3>
               
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm whitespace-nowrap">
                   <thead className="bg-slate-50 border-b border-slate-100 text-slate-400 text-[10px] font-bold uppercase tracking-widest">
                     <tr>
@@ -254,7 +255,7 @@ export default function Holidays() {
                           <td className="px-5 py-4 text-right">
                             <button 
                               onClick={() => handleDelete(hol.id)} 
-                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
                               title="Delete Holiday"
                             >
                               <Trash2 size={16} />
@@ -271,6 +272,7 @@ export default function Holidays() {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
 
@@ -281,6 +283,7 @@ export default function Holidays() {
               </h3>
               
               <div className="bg-slate-50/50 rounded-2xl shadow-sm border border-slate-200 overflow-hidden opacity-80 hover:opacity-100 transition-opacity">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm whitespace-nowrap">
                   <thead className="bg-slate-100/50 border-b border-slate-200/60 text-slate-400 text-[10px] font-bold uppercase tracking-widest">
                     <tr>
@@ -320,7 +323,7 @@ export default function Holidays() {
                           <td className="px-5 py-4 text-right">
                             <button 
                               onClick={() => handleDelete(hol.id)} 
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
                             >
                               <Trash2 size={16} />
                             </button>
@@ -336,6 +339,7 @@ export default function Holidays() {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
 
@@ -345,15 +349,15 @@ export default function Holidays() {
 
       {/* Schedule Holiday Modal */}
       {showModal && isAdmin && (
-        <div className="fixed inset-0 bg-slate-50/90 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="bg-[#0f172a] px-8 py-6 relative overflow-hidden">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+          <div className="bg-white w-full sm:max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-3xl shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="bg-[#0f172a] px-5 py-4 sm:px-8 sm:py-6 relative overflow-hidden">
               <div className="absolute right-0 top-0 w-32 h-32 bg-blue-500/20 blur-2xl rounded-full pointer-events-none -mr-10 -mt-10"></div>
-              <h3 className="text-xl font-bold text-white relative z-10">Schedule New Holiday</h3>
-              <p className="text-sm font-medium text-slate-400 relative z-10">Add a non-operational day and an optional celebration graphic.</p>
+              <h3 className="text-lg sm:text-xl font-bold text-white relative z-10">Schedule New Holiday</h3>
+              <p className="text-xs sm:text-sm font-medium text-slate-400 relative z-10">Add a non-operational day and an optional celebration graphic.</p>
             </div>
             
-            <form onSubmit={handleSubmit} className="p-8 space-y-6">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-6 md:p-8 space-y-5">
               
               {/* Image Upload Area */}
               <div>

@@ -169,7 +169,7 @@ export default function MyTeamPage() {
     <div className="max-w-7xl mx-auto space-y-8 pb-12 animate-in fade-in duration-500">
       
       {/* Header Banner - Professional Light Theme */}
-      <div className="bg-white rounded-[32px] shadow-xl border border-slate-100 p-8 md:p-12 relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-8">
+      <div className="bg-white rounded-2xl sm:rounded-[32px] shadow-xl border border-slate-100 p-5 sm:p-8 md:p-12 relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6 sm:gap-8">
         <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-blue-50 rounded-full blur-[100px] -z-10 -mr-20 -mt-20"></div>
         <div className="absolute bottom-0 left-0 w-[300px] h-[300px] bg-indigo-50/50 rounded-full blur-[80px] -z-10 -ml-20 -mb-20"></div>
         
